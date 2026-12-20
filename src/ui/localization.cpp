@@ -1,14 +1,13 @@
 #include "localization.hpp"
 #include <string>
+#include <iterator>
 #include <unordered_map>
 #include <vector>
 
 namespace sysmon::ui {
 namespace {
-std::wstring currentLanguage = L"en";
-
 const std::unordered_map<std::wstring_view, std::wstring_view>& EnglishDictionary() {
-    static const std::unordered_map<std::wstring_view, std::wstring_view> dictionary = {
+    static constexpr std::pair<std::wstring_view, std::wstring_view> entries[] = {
         // Shell and navigation
         {L"İZLEME", L"MONITOR"}, {L"SİSTEM", L"SYSTEM"}, {L"ANALİZ", L"ANALYSIS"},
         {L"Genel Bakış", L"Overview"}, {L"Depolama", L"Storage"}, {L"Ağ", L"Network"},
@@ -59,11 +58,11 @@ const std::unordered_map<std::wstring_view, std::wstring_view>& EnglishDictionar
         {L"Fiziksel GPU motorları", L"Physical GPU engines"},
         {L"Fiziksel disk aktarımı", L"Physical disk I/O"},
         {L"Etkin fiziksel bağdaştırıcılar", L"Active physical adapters"},
-        {L"izlek", L"threads"}, {L"gün", L"days"},
+        {L"mantıksal işlemci", L"logical processors"}, {L"gün", L"days"},
         {L"Şebeke", L"AC power"}, {L"Batarya", L"Battery"}, {L"Bilinmiyor", L"Unknown"},
         {L"Durum", L"Status"}, {L"Kaynak", L"Source"}, {L"Sonuç", L"Result"},
         // Performance pages
-        {L"Çekirdekler, izlekler, frekans ve performans sayaçları", L"Cores, threads, frequency and performance counters"},
+        {L"Çekirdekler, iş parçacıkları, frekans ve performans sayaçları", L"Cores, threads, frequency and performance counters"},
         {L"Toplam CPU kullanımı", L"Total CPU usage"}, {L"Paket sıcaklığı", L"Package temperature"},
         {L"Paket gücü (PPT)", L"Package power (PPT)"}, {L"İşlemci kullanımı", L"Processor usage"},
         {L"Fiziksel bellek, commit, önbellek ve çekirdek bellek kullanımı", L"Physical memory, commit, cache and kernel memory usage"},
@@ -90,7 +89,7 @@ const std::unordered_map<std::wstring_view, std::wstring_view>& EnglishDictionar
         // Processes and connections
         {L"Toplam sistem kapasitesine göre CPU, bellek, GPU ve G/Ç aktarımı", L"CPU, memory, GPU and I/O transfer relative to total system capacity"},
         {L"Özel bellek", L"Private memory"}, {L"G/Ç aktarımı", L"I/O transfer"}, {L"G/Ç aktarım", L"I/O transfer"},
-        {L"İzlek", L"Threads"}, {L"Handle", L"Handle"}, {L"Tanıtıcı", L"Handles"},
+        {L"İş parçacığı", L"Threads"}, {L"Handle", L"Handle"}, {L"Tanıtıcı", L"Handles"},
         {L"İşlem ayrıntısını aç", L"Open process details"}, {L"Dosya konumunu aç", L"Open file location"},
         {L"Dosya yolu bilinmiyor", L"File path unknown"},
         {L"Kare analizine gönder", L"Send to frame analysis"},
@@ -99,14 +98,14 @@ const std::unordered_map<std::wstring_view, std::wstring_view>& EnglishDictionar
         {L"Canlı bağlantılar", L"Live connections"},
         {L"IPv4 ve IPv6 TCP/UDP uç noktaları, durum ve bağlantının sahibi süreç", L"IPv4 and IPv6 TCP/UDP endpoints, state and owning process"},
         {L"Protokol", L"Protocol"}, {L"Yerel adres", L"Local address"}, {L"Uzak adres", L"Remote address"},
-        {L"Süreç", L"Process"}, {L"Gerçek işlem zamanları, bellek, modüller ve izlekler", L"Process times, memory, modules and threads"},
+        {L"Süreç", L"Process"}, {L"Gerçek işlem zamanları, bellek, modüller ve iş parçacıkları", L"Process times, memory, modules and threads"},
         {L"İşlemlere dön", L"Back to processes"}, {L"PID: ", L"PID: "},
         {L"Seçilen hedef", L"Selected target"},
         // Alerts, diagnostics, history, settings
         {L"10 saniye sürekli eşik aşımı; 5 puanlık toparlanma histerezisi", L"Alert fires after 10 seconds above threshold; 5-point recovery hysteresis"},
         {L"Henüz eşik olayı yok. CPU, RAM ve disk için 10 saniyelik eşik denetimi etkin.", L"No threshold events yet. 10-second threshold monitoring is active for CPU, RAM and disk."},
         {L"ETW Tanılama", L"ETW Diagnostics"},
-        {L"Windows sistem günlükçüsü · süreç/izlek, disk ve ağ olayları", L"Windows system logger · process/thread, disk and network events"},
+        {L"Windows sistem günlükçüsü · süreç/iş parçacığı, disk ve ağ olayları", L"Windows system logger · process/thread, disk and network events"},
         {L"Kayıt başlat", L"Start capture"}, {L"Kayıt durdur", L"Stop capture"},
         {L"PresentMon · DirectX, Vulkan ve sunum zincirleri", L"PresentMon · DirectX, Vulkan and presentation chains"},
         {L"Ölçülecek işlemi seç", L"Select process to measure"}, {L"10 saniye", L"10 seconds"},
@@ -144,6 +143,18 @@ const std::unordered_map<std::wstring_view, std::wstring_view>& EnglishDictionar
         {L"Son 1 saat", L"Last hour"}, {L"Son 24 saat", L"Last 24 hours"}, {L"Son 7 gün", L"Last 7 days"},
         {L"Zaman aralığı", L"Time range"}, {L"Kanal başına", L"Per channel"}, {L"olay", L"events"},
         {L"Bu sağlayıcı erişilebilir veri bildirmedi.", L"This provider reported no accessible data."},
+        {L"Bu sağlayıcı erişilebilir veri bildirmedi", L"This provider reported no accessible data"},
+        {L"Envanter arka planda hazırlanıyor", L"Inventory is being prepared in the background"},
+        {L"Ayarlar kaydedilemedi", L"Settings could not be saved"},
+        {L"Ayrıntıları açmak için Enter", L"Press Enter to open details"},
+        {L"grafiği", L"chart"},
+        {L"Sensör sağlayıcısı çöktü · devre dışı", L"Sensor provider crashed · disabled"},
+        {L"GPU sensör sağlayıcısı çöktü · devre dışı", L"GPU sensor provider crashed · disabled"},
+        {L"Ölçüm sağlayıcısı eksik: ", L"Measurement provider incomplete: "},
+        {L"Kayıt durduruluyor", L"Stopping capture"},
+        {L"Uygulama yolu okunamadı", L"Application path could not be read"},
+        {L"Öznitelik listesi oluşturulamadı", L"Attribute list could not be created"},
+        {L"Handle listesi ayarlanamadı", L"Handle list could not be configured"},
         {L"Donanım ve Windows envanteri arka planda hazırlanıyor", L"Hardware and Windows inventory is being prepared in the background"},
         {L"İşlem ayrıntıları okunuyor", L"Reading process details"},
         {L"Saat", L"Time"}, {L"Eşik", L"Threshold"}, {L"SysMonitor alarmı", L"SysMonitor alert"},
@@ -158,7 +169,7 @@ const std::unordered_map<std::wstring_view, std::wstring_view>& EnglishDictionar
         // Collector and sensor labels
         {L"İşlemci kullanım etkinliği", L"Processor utility"}, {L"DPC zamanı", L"DPC time"},
         {L"Kesmeler / sn", L"Interrupts / s"}, {L"Bağlam değişimleri / sn", L"Context switches / s"},
-        {L"İzlek sayısı", L"Thread count"}, {L"Handle sayısı", L"Handle count"},
+        {L"İş parçacığı sayısı", L"Thread count"}, {L"Handle sayısı", L"Handle count"},
         {L"Sayfa hatası / sn", L"Page faults / s"}, {L"Belleğe alınan sayfa / sn", L"Pages input / s"},
         {L"Diskten yazılan sayfa / sn", L"Pages output / s"}, {L"Bekleme önbelleği", L"Standby cache"},
         {L"Değiştirilmiş sayfalar", L"Modified pages"}, {L"Yük", L"Load"},
@@ -193,8 +204,8 @@ const std::unordered_map<std::wstring_view, std::wstring_view>& EnglishDictionar
         {L"User CPU zamanı", L"User CPU time"}, {L"Dosya yolu", L"File path"},
         {L"Toplam okuma transferi", L"Total read transfer"}, {L"Toplam yazma transferi", L"Total write transfer"},
         {L"Diğer transfer", L"Other transfer"}, {L"Okuma işlemleri", L"Read operations"},
-        {L"Yazma işlemleri", L"Write operations"}, {L"İzlekler", L"Threads"},
-        {L"Öncelik ", L"Priority "}, {L"İzlek detayı okunamadı", L"Thread details could not be read"},
+        {L"Yazma işlemleri", L"Write operations"}, {L"İş parçacıkları", L"Threads"},
+        {L"Öncelik ", L"Priority "}, {L"İş parçacığı ayrıntısı okunamadı", L"Thread details could not be read"},
         {L"Yüklü modüller", L"Loaded modules"}, {L"Modül listesine erişilemedi", L"Module list could not be accessed"},
         // Frame capture
         {L"Ana swap chain", L"Primary swap chain"}, {L"Düşen kare", L"Dropped frames"},
@@ -327,6 +338,102 @@ const std::unordered_map<std::wstring_view, std::wstring_view>& EnglishDictionar
         {L"Yapılandırılmış voltaj", L"Configured voltage"},
         {L"Başlangıç bayt adresi", L"Starting address"}, {L"Bitiş bayt adresi", L"Ending address"},
         {L"İlgili handle", L"Associated handle"},
+        {L"Başlangıç segmenti", L"Starting segment"}, {L"ROM boyutu", L"ROM size"},
+        {L"SMBIOS sürümü", L"SMBIOS version"}, {L"Sistem BIOS sürümü", L"System BIOS release"},
+        {L"EC ürün yazılımı", L"EC firmware"}, {L"Etkin çekirdek sayısı", L"Enabled core count"},
+        {L"Uyandırma türü", L"Wake-up type"}, {L"Aile", L"Family"}, {L"Özellik bayrakları", L"Feature flags"},
+        {L"Kasa konumu", L"Chassis location"}, {L"Kart türü", L"Board type"},
+        {L"Önyükleme durumu", L"Boot-up state"}, {L"Güç kaynağı durumu", L"Power supply state"},
+        {L"Termal durum", L"Thermal state"}, {L"Güvenlik durumu", L"Security status"},
+        {L"Yükseklik", L"Height"}, {L"İşlemci türü", L"Processor type"}, {L"İşlemci kimliği", L"Processor ID"},
+        {L"Dış saat", L"External clock"}, {L"Geçerli hız", L"Current speed"}, {L"Yükseltme", L"Upgrade"},
+        {L"L1 önbellek", L"L1 cache"}, {L"L2 önbellek", L"L2 cache"}, {L"L3 önbellek", L"L3 cache"},
+        {L"Çekirdek sayısı", L"Core count"}, {L"Maksimum önbellek boyutu", L"Max cache size"},
+        {L"Kurulu önbellek boyutu", L"Installed cache size"}, {L"Desteklenen SRAM türü", L"Supported SRAM type"},
+        {L"Geçerli SRAM türü", L"Current SRAM type"}, {L"Önbellek hızı", L"Cache speed"},
+        {L"Hata düzeltme türü", L"Error correction type"}, {L"Sistem önbellek türü", L"System cache type"},
+        {L"İlişkilendirme", L"Associativity"}, {L"İç referans", L"Internal reference"},
+        {L"İç bağlayıcı türü", L"Internal connector type"}, {L"Dış referans", L"External reference"},
+        {L"Dış bağlayıcı türü", L"External connector type"}, {L"Port türü", L"Port type"},
+        {L"Yuva uzunluğu", L"Slot length"}, {L"Yuva kimliği", L"Slot ID"},
+        {L"Yuva özellikleri", L"Slot properties"}, {L"Yuva özellikleri 2", L"Slot properties 2"},
+        {L"Segment grubu", L"Segment group"}, {L"Geçerli dil", L"Current language"},
+        {L"Kurulabilir dil sayısı", L"Installable language count"}, {L"Bayraklar", L"Flags"},
+        {L"Günlük alanı uzunluğu", L"Log area length"}, {L"Başlık başlangıcı", L"Header start offset"},
+        {L"Veri başlangıcı", L"Data start offset"}, {L"Erişim yöntemi", L"Access method"},
+        {L"Günlük durumu", L"Log status"}, {L"Değişiklik belirteci", L"Change token"},
+        {L"Erişim adresi", L"Access address"}, {L"Başlık biçimi", L"Header format"},
+        {L"Desteklenen olay türleri", L"Supported log types"}, {L"Kullanım amacı", L"Use"},
+        {L"Bellek hata bilgisi handle", L"Memory error info handle"}, {L"Form faktörü", L"Form factor"},
+        {L"Tip ayrıntısı", L"Type detail"}, {L"Minimum voltaj", L"Minimum voltage"},
+        {L"Maksimum voltaj", L"Maximum voltage"}, {L"Bellek teknolojisi", L"Memory technology"},
+        {L"Modül üretici kimliği", L"Module manufacturer ID"}, {L"Modül ürün kimliği", L"Module product ID"},
+        {L"Kalıcı olmayan boyut", L"Non-volatile size"}, {L"Uçucu boyut", L"Volatile size"},
+        {L"Önbellek boyutu", L"Cache size"}, {L"Mantıksal boyut", L"Logical size"},
+        {L"Hata türü", L"Error type"}, {L"Hata ayrıntı düzeyi", L"Error granularity"},
+        {L"Hata işlemi", L"Error operation"}, {L"Satıcı sendromu", L"Vendor syndrome"},
+        {L"Bellek dizisi hata adresi", L"Memory array error address"}, {L"Aygıt hata adresi", L"Device error address"},
+        {L"Hata çözünürlüğü", L"Error resolution"}, {L"Bölüm genişliği", L"Partition width"},
+        {L"Bölüm satır konumu", L"Partition row position"}, {L"Serpiştirme konumu", L"Interleave position"},
+        {L"Serpiştirme derinliği", L"Interleaved data depth"}, {L"Cihaz türü", L"Device type"},
+        {L"Arayüz", L"Interface"}, {L"Düğme sayısı", L"Button count"}, {L"Üretim tarihi", L"Manufacture date"},
+        {L"Cihaz adı", L"Device name"}, {L"Cihaz kimyası", L"Device chemistry"},
+        {L"Tasarım kapasitesi", L"Design capacity"}, {L"Tasarım voltajı", L"Design voltage"},
+        {L"SBDS sürümü", L"SBDS version"}, {L"Maksimum hata", L"Maximum error"},
+        {L"SBDS seri numarası", L"SBDS serial number"}, {L"SBDS üretim tarihi", L"SBDS manufacture date"},
+        {L"SBDS kimyası", L"SBDS chemistry"}, {L"Tasarım kapasitesi çarpanı", L"Design capacity multiplier"},
+        {L"OEM verisi", L"OEM data"}, {L"Konum ve durum", L"Location and status"},
+        {L"Maksimum değer", L"Maximum value"}, {L"Minimum değer", L"Minimum value"},
+        {L"Çözünürlük", L"Resolution"}, {L"Tolerans", L"Tolerance"}, {L"Doğruluk", L"Accuracy"},
+        {L"Nominal değer", L"Nominal value"}, {L"Cihaz türü ve durum", L"Device type and status"},
+        {L"Soğutma grubu", L"Cooling unit group"}, {L"Nominal hız", L"Nominal speed"},
+        {L"Yönetim cihazı türü", L"Management device type"}, {L"Adres", L"Address"},
+        {L"Adres türü", L"Address type"}, {L"Arayüz türü", L"Interface type"},
+        {L"Belirtim revizyonu", L"Specification revision"}, {L"I2C köle adresi", L"I2C slave address"},
+        {L"NV depolama adresi", L"NV storage device address"}, {L"Temel adres", L"Base address"},
+        {L"Güç birimi grubu", L"Power unit group"}, {L"Model/parça numarası", L"Model/part number"},
+        {L"Revizyon düzeyi", L"Revision level"}, {L"Maksimum güç", L"Max power"},
+        {L"Özellikler", L"Properties"}, {L"Giriş voltajı probu", L"Input voltage probe"},
+        {L"Soğutma cihazı handle", L"Cooling device handle"}, {L"Giriş akımı probu", L"Input current probe"},
+        {L"Referans tanımı", L"Reference designation"}, {L"Cihaz örneği", L"Device instance"},
+        {L"Satıcı kimliği", L"Vendor ID"}, {L"Ürün yazılımı sürümü 1", L"Firmware version 1"},
+        {L"Ürün yazılımı sürümü 2", L"Firmware version 2"},
+        {L"Port bağlantısı", L"Port connector"}, {L"OEM dizeleri", L"OEM strings"},
+        {L"BIOS dili", L"BIOS language"}, {L"Sistem olay günlüğü", L"System event log"},
+        {L"32-bit bellek hatası", L"32-bit memory error"}, {L"Dahili işaretçi cihazı", L"Built-in pointing device"},
+        {L"Taşınabilir pil", L"Portable battery"}, {L"Voltaj probu", L"Voltage probe"},
+        {L"Soğutma cihazı", L"Cooling device"}, {L"Sıcaklık probu", L"Temperature probe"},
+        {L"Sistem önyükleme bilgisi", L"System boot information"}, {L"64-bit bellek hatası", L"64-bit memory error"},
+        {L"Yönetim cihazı", L"Management device"}, {L"IPMI cihazı", L"IPMI device"},
+        {L"Güç kaynağı", L"Power supply"}, {L"Dahili cihaz", L"Onboard device"}, {L"TPM cihazı", L"TPM device"},
+        {L"Sistem belleği", L"System memory"}, {L"Video belleği", L"Video memory"},
+        {L"Flash bellek", L"Flash memory"}, {L"Uçucu olmayan RAM", L"Non-volatile RAM"},
+        {L"Diğer", L"Other"}, {L"Güvenli", L"Safe"}, {L"Kritik değil", L"Non-critical"},
+        {L"Kurtarılamaz", L"Non-recoverable"}, {L"Santrifüj fan", L"Centrifugal blower"},
+        {L"Çip fanı", L"Chip fan"}, {L"Kabin fanı", L"Cabinet fan"},
+        {L"Güç kaynağı fanı", L"Power supply fan"}, {L"Isı borusu", L"Heat pipe"},
+        {L"Entegre soğutma", L"Integrated refrigeration"}, {L"Aktif soğutma", L"Active cooling"},
+        {L"Pasif soğutma", L"Passive cooling"}, {L"Hata yok", L"No errors"},
+        {L"Önyüklenebilir ortam yok", L"No bootable media"},
+        {L"Normal işletim sistemi yüklenmedi", L"Normal operating system not loaded"},
+        {L"Ürün yazılımı başarısız", L"Firmware failure"}, {L"Donanım cihazı sorunu", L"Hardware device problem"},
+        {L"İşletim sistemi yükleyicisi hatası", L"Operating system loader error"},
+        {L"Ürün yazılımı doğrulaması başarısız", L"Firmware verification failed"},
+        {L"Kurtarma modu", L"Recovery mode"}, {L"Önyükleme sonrası güç hatası", L"Power failure after boot"},
+        {L"Önyükleme sırasında güç hatası", L"Power failure during boot"},
+        {L"Sayfa dosyası kullanımı", L"Page file usage"}, {L"İşlemci kuyruğu", L"Processor queue"},
+        {L"Fan (WMI)", L"Fan (WMI)"}, {L"Sıcaklık probu (WMI)", L"Temperature probe (WMI)"},
+        {L"Voltaj probu (WMI)", L"Voltage probe (WMI)"}, {L"Akım probu (WMI)", L"Current probe (WMI)"},
+        {L"CurrentReading", L"Current reading"}, {L"MinReadable", L"Min readable"}, {L"MaxReadable", L"Max readable"},
+        {L"NominalReading", L"Nominal reading"}, {L"ActiveCooling", L"Active cooling"}, {L"DesiredSpeed", L"Desired speed"},
+        {L"VariableSpeed", L"Variable speed"}, {L"Vendor", L"Vendor"}, {L"UUID", L"UUID"}, {L"SKU", L"SKU"},
+        {L"C1 zamanı", L"C1 time"}, {L"C2 zamanı", L"C2 time"}, {L"C3 zamanı", L"C3 time"},
+        {L"TCP yeniden iletim / sn", L"TCP retransmits / s"}, {L"TCP segment / sn", L"TCP segments / s"},
+        {L"TCP bağlantıları", L"TCP connections"}, {L"Pil · Şarj", L"Battery · Charge"},
+        {L"Pil · Kalan süre", L"Battery · Time remaining"}, {L"Termal bölge", L"Thermal zone"},
+        {L"Win32 · Güç durumu", L"Win32 · Power status"}, {L"PDH · Termal Bölge", L"PDH · Thermal Zone"},
+        {L"Sinyal", L"Signal"}, {L"Alma bağlantı hızı", L"Receive link speed"},
+        {L"Gönderme bağlantı hızı", L"Transmit link speed"}, {L"Kanal", L"Channel"},
         // Reports
         {L"Sistem raporu", L"System report"}, {L"Canlı ölçümler", L"Live measurements"},
         {L"Sistem envanteri", L"System inventory"}, {L"Kategori", L"Category"},
@@ -378,6 +485,7 @@ const std::unordered_map<std::wstring_view, std::wstring_view>& EnglishDictionar
         {L"VolumeType", L"Volume type"}, {L"InstallLocation", L"Install location"},
         {L"DisplayVersion", L"Display version"}
     };
+    static const std::unordered_map<std::wstring_view, std::wstring_view> dictionary(std::begin(entries), std::end(entries));
     return dictionary;
 }
 
@@ -453,7 +561,60 @@ const std::unordered_map<std::wstring_view, std::wstring_view>& TurkishDisplayFi
         {L"ReadErrorsTotal", L"Toplam okuma hatası"}, {L"WriteErrorsTotal", L"Toplam yazma hatası"},
         {L"ReadErrorsUncorrected", L"Düzeltilemeyen okuma hatası"},
         {L"WriteErrorsUncorrected", L"Düzeltilemeyen yazma hatası"},
-        {L"FirmwareVersion", L"Ürün yazılımı sürümü"}
+        {L"FirmwareVersion", L"Ürün yazılımı sürümü"},
+        {L"SerialNumber", L"Seri numarası"}, {L"AssetTag", L"Varlık etiketi"},
+        {L"SMBIOSAssetTag", L"SMBIOS varlık etiketi"}, {L"IdentifyingNumber", L"Kimlik numarası"},
+        {L"Tag", L"Etiket"}, {L"ChassisTypes", L"Kasa türleri"},
+        {L"ProcessorId", L"İşlemci kimliği"}, {L"Family", L"Aile"}, {L"Stepping", L"Adım"},
+        {L"ExtClock", L"Dış saat"}, {L"CurrentVoltage", L"Geçerli voltaj"}, {L"LoadPercentage", L"Yük yüzdesi"},
+        {L"ThreadCount", L"İş parçacığı sayısı"}, {L"UpgradeMethod", L"Yükseltme yöntemi"},
+        {L"L2CacheSpeed", L"L2 önbellek hızı"}, {L"L3CacheSpeed", L"L3 önbellek hızı"},
+        {L"SecondLevelAddressTranslationExtensions", L"SLAT desteği"}, {L"VMMonitorModeExtensions", L"VM izleme modu"},
+        {L"FormFactor", L"Form faktörü"}, {L"TypeDetail", L"Tip ayrıntısı"},
+        {L"MinVoltage", L"Minimum voltaj"}, {L"MaxVoltage", L"Maksimum voltaj"},
+        {L"MaxCapacity", L"Maksimum kapasite"}, {L"MaxCapacityEx", L"Genişletilmiş maksimum kapasite"},
+        {L"MemoryErrorCorrection", L"Bellek hata düzeltme"}, {L"MemoryDevices", L"Bellek aygıtı sayısı"},
+        {L"Use", L"Kullanım"}, {L"MaxCacheSize", L"Maksimum önbellek boyutu"},
+        {L"ErrorCorrectType", L"Hata düzeltme türü"}, {L"CacheType", L"Önbellek türü"},
+        {L"LineSize", L"Satır boyutu"}, {L"BlockSize", L"Blok boyutu"}, {L"NumberOfBlocks", L"Blok sayısı"},
+        {L"SupportedSRAM", L"Desteklenen SRAM"}, {L"CurrentSRAM", L"Geçerli SRAM"},
+        {L"FlushTimer", L"Temizleme zamanlayıcısı"}, {L"Purpose", L"Amaç"},
+        {L"ConnectorType", L"Bağlayıcı türü"}, {L"SegmentGroupNumber", L"Segment grubu"},
+        {L"BusNumber", L"Veri yolu numarası"}, {L"DeviceNumber", L"Aygıt numarası"},
+        {L"FunctionNumber", L"Fonksiyon numarası"}, {L"ThermalRating", L"Isıl değer"},
+        {L"VccMixedVoltageSupport", L"Karışık voltaj desteği"}, {L"Shared", L"Paylaşımlı"},
+        {L"SupportsHotPlug", L"Sıcak takılabilir"}, {L"AdapterRAM", L"Adaptör belleği"},
+        {L"CurrentBitsPerPixel", L"Bit derinliği"}, {L"CurrentLanguage", L"Geçerli dil"},
+        {L"InstallableLanguages", L"Kurulabilir diller"}, {L"BIOSVersion", L"BIOS sürümleri"},
+        {L"SMBIOSPresent", L"SMBIOS mevcut"}, {L"EmbeddedControllerMajorVersion", L"EC ana sürümü"},
+        {L"EmbeddedControllerMinorVersion", L"EC alt sürümü"}, {L"CSName", L"Bilgisayar adı"},
+        {L"SystemDrive", L"Sistem sürücüsü"}, {L"WindowsDirectory", L"Windows dizini"},
+        {L"ServicePackMajorVersion", L"Service Pack sürümü"}, {L"FreeVirtualMemory", L"Boş sanal bellek"},
+        {L"TotalVirtualMemorySize", L"Toplam sanal bellek"}, {L"Domain", L"Etki alanı"},
+        {L"PartOfDomain", L"Etki alanına dahil"}, {L"Workgroup", L"Çalışma grubu"},
+        {L"UserName", L"Kullanıcı adı"}, {L"BootupState", L"Önyükleme durumu"},
+        {L"ThermalState", L"Termal durum"}, {L"PCSystemType", L"Bilgisayar türü"},
+        {L"ChassisSKUNumber", L"Kasa SKU numarası"}, {L"SystemFamily", L"Sistem ailesi"},
+        {L"SystemSKUNumber", L"Sistem SKU numarası"}, {L"MACAddress", L"MAC adresi"},
+        {L"DHCPServer", L"DHCP sunucusu"}, {L"DNSDomain", L"DNS etki alanı"},
+        {L"ServiceName", L"Hizmet adı"}, {L"InterfaceIndex", L"Arayüz dizini"},
+        {L"DriverName", L"Sürücü adı"}, {L"PortName", L"Bağlantı noktası"}, {L"Default", L"Varsayılan"},
+        {L"PrinterStatus", L"Yazıcı durumu"}, {L"HorizontalResolution", L"Yatay çözünürlük"},
+        {L"VerticalResolution", L"Dikey çözünürlük"}, {L"NumberOfFunctionKeys", L"Fonksiyon tuşu sayısı"},
+        {L"Layout", L"Düzen"}, {L"NumberOfButtons", L"Düğme sayısı"}, {L"SampleRate", L"Örnekleme hızı"},
+        {L"Resolution", L"Çözünürlük"}, {L"HotFixID", L"Düzeltme kimliği"},
+        {L"InstalledBy", L"Yükleyen"}, {L"InstalledOn", L"Yüklenme tarihi"},
+        {L"Bootable", L"Önyüklenebilir"}, {L"BootPartition", L"Önyükleme bölümü"},
+        {L"DiskIndex", L"Disk dizini"}, {L"StartingOffset", L"Başlangıç ofseti"},
+        {L"VolumeName", L"Birim adı"}, {L"FreeSpace", L"Boş alan"}, {L"DriveType", L"Sürücü türü"},
+        {L"VolumeSerialNumber", L"Birim seri numarası"}, {L"SpindleSpeed", L"Disk dönüş hızı"},
+        {L"TotalHeads", L"Toplam kafa"}, {L"TracksPerCylinder", L"Silindir başına iz"},
+        {L"SectorsPerTrack", L"İz başına sektör"}, {L"Index", L"Dizin"},
+        {L"Vendor", L"Satıcı"}, {L"UUID", L"UUID"}, {L"SKU", L"SKU"},
+        {L"CurrentReading", L"Geçerli okuma"}, {L"MinReadable", L"Okunabilir en düşük"},
+        {L"MaxReadable", L"Okunabilir en yüksek"}, {L"NominalReading", L"Nominal okuma"},
+        {L"ActiveCooling", L"Aktif soğutma"}, {L"DesiredSpeed", L"İstenen hız"},
+        {L"VariableSpeed", L"Değişken hız"}
     };
     return fixes;
 }
@@ -466,7 +627,7 @@ std::wstring TranslateEnglish(std::wstring_view text) {
     // Prefix rules for generated labels and status messages (checked before
     // composed-label splitting, because some statuses contain " · ").
     static const std::vector<std::pair<std::wstring_view, std::wstring_view>> prefixes = {
-        {L"İzlek ", L"Thread "},
+        {L"Mantıksal işlemci ", L"Logical processor "},
         {L"Frekans ", L"Frequency "},
         {L"Çekirdek ", L"Core "},
         {L"Süreç ", L"Process "},
@@ -526,16 +687,8 @@ std::wstring TranslateEnglish(std::wstring_view text) {
 }
 } // namespace
 
-std::wstring_view Localizer::Language() {
-    return currentLanguage;
-}
-
-void Localizer::SetLanguage(std::wstring_view language) {
-    currentLanguage = language == L"tr" ? L"tr" : L"en";
-}
-
 std::wstring Localizer::T(std::wstring_view turkish) {
-    if (currentLanguage != L"en") {
+    if (Current() != Lang::En) {
         if (auto it = TurkishDisplayFixes().find(turkish); it != TurkishDisplayFixes().end()) {
             return std::wstring(it->second);
         }

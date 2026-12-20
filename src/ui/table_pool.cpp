@@ -14,7 +14,7 @@ void TablePool::Reset(controls::StackPanel const& host) {
 
 RowSlot& TablePool::Slot(size_t index) {
     while (slots_.size() <= index) {
-        auto slot = std::make_unique<RowSlot>();
+        auto slot = std::make_shared<RowSlot>();
         slot->border = Border();
         slot->grid = Grid();
         slot->border.Child(slot->grid);

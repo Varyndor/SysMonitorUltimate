@@ -7,6 +7,7 @@ body:
     attributes:
       value: |
         Thanks for reporting a bug. Please remove personal information (user paths, full process lists, event logs) before posting.
+        For security vulnerabilities, use the repository's Security tab to report privately.
   - type: textarea
     id: what-happened
     attributes:

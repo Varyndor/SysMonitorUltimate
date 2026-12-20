@@ -9,6 +9,8 @@
 #include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Microsoft.UI.Xaml.Media.Imaging.h>
 #include <winrt/Microsoft.UI.Xaml.Shapes.h>
+#include <algorithm>
+#include <cwctype>
 #include <map>
 #include <string>
 #include <string_view>
@@ -31,6 +33,18 @@ controls::ColumnDefinition Col(double n, x::GridUnitType type = x::GridUnitType:
 controls::RowDefinition Row(double n, x::GridUnitType type = x::GridUnitType::Star);
 std::wstring Lower(std::wstring s);
 bool Match(std::wstring_view value, std::wstring_view filter);
+class FilterQuery {
+public:
+    explicit FilterQuery(std::wstring_view text) : lowered_(Lower(std::wstring(text))) {}
+    bool empty() const noexcept { return lowered_.empty(); }
+    bool Matches(std::wstring_view value) const {
+        if (lowered_.empty()) return true;
+        return std::search(value.begin(), value.end(), lowered_.begin(), lowered_.end(),
+                           [](wchar_t a, wchar_t b) { return towlower(a) == b; }) != value.end();
+    }
+private:
+    std::wstring lowered_;
+};
 std::wstring FieldValue(const Inventory* inventory, std::wstring_view page, std::wstring_view prefix,
                         std::wstring_view name);
 std::wstring MetricText(const Snapshot& snapshot, std::wstring_view id);

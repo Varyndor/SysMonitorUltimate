@@ -23,10 +23,10 @@ A native, portable Windows system monitor built with **C++23**, **WinUI 3** and 
 
 ## Requirements
 
-- Windows 10 x64 (version 1809 or later) or Windows 11 x64.
-- For builds: Visual Studio 2022 (Build Tools or IDE) with the **Desktop development with C++** workload, MSVC v143, Windows SDK, CMake **3.25+**, Git and PowerShell.
+- Windows 10 x64 (version 1903 or later) or Windows 11 x64.
+- For builds: Visual Studio 2022 (Build Tools or IDE) with the **Desktop development with C++** workload, MSVC v143, Windows SDK, CMake **3.25+**, Git and PowerShell. If Windows `tar` cannot decompress XZ archives, install 7-Zip for the NVML dependency.
 - Optional runtime components:
-  - **AMD Ryzen Master SDK** installed locally for Ryzen CPU sensors (never bundled; the bridge copies the required SDK DLLs from the local installation into the app data folder).
+  - **AMD Ryzen Master SDK** installed locally for Ryzen CPU sensors. The optional `SysMonitorRyzenHelper.exe` is built when the SDK headers and DLL are available during configuration. The GitHub-hosted build omits this helper; build from source with the local SDK to use Ryzen telemetry. The bridge copies the required SDK DLLs from the local installation into the app data folder.
   - **NVML / Intel IGCL** headers are fetched during bootstrap for optional GPU telemetry; the corresponding vendor drivers must be present at runtime.
   - **ETW system trace** may require administrator privileges.
 
@@ -34,7 +34,7 @@ A native, portable Windows system monitor built with **C++23**, **WinUI 3** and 
 
 ### From a release
 
-1. Download `SysMonitorUltimate-0.1.0-win-x64-portable.zip` (or the latest release asset) from the GitHub Releases page.
+1. Download `SysMonitorUltimate-0.1.0-win-x64-portable.zip` (or the latest release asset) from [GitHub Releases](https://github.com/Varyndor/SysMonitorUltimate/releases/latest).
 2. Optionally verify it against the matching `.sha256` file (`Get-FileHash .\SysMonitorUltimate-*.zip -Algorithm SHA256`).
 3. Extract the archive anywhere you like and keep the folder together.
 4. Run `Start.bat` or `SysMonitorUltimate.exe` inside the extracted folder. **No installer or administrator rights are required.**
@@ -47,7 +47,9 @@ An optional Inno Setup 6 installer script is included at `tools\installer.iss`; 
 
 Run `Start.bat` at the repository root (it starts `dist\SysMonitorUltimate.exe`), or run `dist\SysMonitorUltimate.exe` directly after `.\tools\publish.ps1`.
 
-User data is stored only under `%LOCALAPPDATA%\SysMonitorUltimate` (`settings.json`, `history.sqlite`, `frames/`, `traces/`, `exports/`). The application does not send telemetry or make outbound network connections.
+User data is stored only under `%LOCALAPPDATA%\SysMonitorUltimate` (`settings.json`, `history.sqlite`, `frames/`, `traces/`, `exports/`). The application itself does not send telemetry or make outbound network connections; optional PresentMon and Ryzen helper subprocesses are launched locally for capture/sensor access and are outside this statement.
+
+Reports filter common device identifiers, user/network identifiers and sensitive command fields. Review the contents before publishing a report because inventory still includes installed software, device descriptions and other machine-specific information.
 
 ## Build from source
 
@@ -97,7 +99,7 @@ src/
   core/        Metrics, monitor worker loop, SQLite history, ETW trace session
   ui/          WinUI 3 dashboard, theme, charts, table pool, localization, settings
   windows/     Collectors, WMI/inventory providers, sensors, details, PresentMon bridge
-tests/         Core and fixture tests (73 checks)
+tests/         Core and pure-library fixture tests (105 checks)
 tools/         Bootstrap, runtime preparation, publish/archive, optional Inno Setup installer
 docs/          Development notes (English primary, Turkish secondary)
 assets/        Application icon assets
@@ -111,7 +113,7 @@ See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for architecture, data sources an
 
 ## Known limitations
 
-- Windows x64 only; Windows 11 and ARM64 were not fully validated.
+- Windows x64 only. The local release checks were run on Windows 10; Windows 11 validation is still pending.
 - Vendor sensors depend on installed drivers/SDKs and access rights; unsupported metrics show a dash or provider status instead of a value.
 - ETW diagnostics requires elevated privileges for system tracing; PresentMon is needed for frame analysis.
 - Some Windows/provider strings remain in the Windows locale; full localization coverage is provided for the application UI and its own generated text.

@@ -14,10 +14,10 @@ using namespace controls;
 namespace shapes = x::Shapes;
 
 namespace {
-constexpr const wchar_t* kProcessKeys[] = {L"Ad", L"PID", L"CPU", L"RAM", L"GPU", L"Özel", L"GÇ", L"İzlek", L"Handle"};
-constexpr const wchar_t* kProcessLabels[] = {L"İşlem", L"PID", L"CPU", L"Bellek", L"GPU", L"Özel bellek", L"G/Ç aktarımı", L"İzlek", L"Tanıtıcı"};
-constexpr const wchar_t* kSortKeys[] = {L"CPU", L"RAM", L"GPU", L"PID", L"Ad", L"Özel", L"GÇ", L"İzlek", L"Handle"};
-constexpr const wchar_t* kSortLabels[] = {L"CPU", L"RAM", L"GPU", L"PID", L"Ad", L"Özel bellek", L"G/Ç aktarımı", L"İzlek", L"Tanıtıcı"};
+constexpr const wchar_t* kProcessKeys[] = {L"Ad", L"PID", L"CPU", L"RAM", L"GPU", L"Özel", L"GÇ", L"İş parçacığı", L"Handle", L"TCP ↓", L"TCP ↑"};
+constexpr const wchar_t* kProcessLabels[] = {L"İşlem", L"PID", L"CPU", L"Bellek", L"GPU", L"Özel bellek", L"G/Ç aktarımı", L"İş parçacığı", L"Tanıtıcı", L"TCP ↓", L"TCP ↑"};
+constexpr const wchar_t* kSortKeys[] = {L"CPU", L"RAM", L"GPU", L"PID", L"Ad", L"Özel", L"GÇ", L"İş parçacığı", L"Handle", L"TCP ↓", L"TCP ↑"};
+constexpr const wchar_t* kSortLabels[] = {L"CPU", L"RAM", L"GPU", L"PID", L"Ad", L"Özel bellek", L"G/Ç aktarımı", L"İş parçacığı", L"Tanıtıcı", L"TCP ↓", L"TCP ↑"};
 
 std::wstring HeaderLabel(const std::wstring& key, const std::wstring& sort, bool ascending) {
     std::wstring label = key;
@@ -36,7 +36,7 @@ void Dashboard::BuildProcessHeader(bool detailed) {
     processHeaderViews_.clear();
     Grid g;
     if (detailed) {
-        for (double w : {2.5, 0.65, 0.95, 1.25, 0.9, 1.1, 1.0, 0.65, 0.7}) g.ColumnDefinitions().Append(theme::Col(w));
+        for (double w : {2.2, 0.55, 0.85, 1.1, 0.8, 1.0, 0.9, 0.8, 0.65, 0.85, 0.85}) g.ColumnDefinitions().Append(theme::Col(w));
     } else {
         for (double w : {2.9, 0.65, 0.95, 1.25, 0.9}) g.ColumnDefinitions().Append(theme::Col(w));
     }
@@ -102,6 +102,7 @@ void Dashboard::FilterControls(bool processMode) {
     row.ColumnSpacing(10);
     TextBox input;
     input.PlaceholderText(hstring(Localizer::T(L"Ara veya filtrele")));
+    x::Automation::AutomationProperties::SetName(input, hstring(Localizer::T(L"Ara veya filtrele")));
     input.Text(hstring(filter_));
     searchBox_ = input;
     input.TextChanged([this](auto&& sender, auto&&) {
@@ -137,7 +138,7 @@ void Dashboard::FilterControls(bool processMode) {
         Grid::SetColumn(sort, 1);
         row.Children().Append(sort);
     }
-    auto refresh = Button(L"Envanteri yenile", [this] { monitor_.RefreshInventory(); });
+    auto refresh = Button(L"Envanteri yenile", [this] { monitor_->RefreshInventory(); });
     Grid::SetColumn(refresh, 2);
     row.Children().Append(refresh);
     body_.Children().Append(row);
@@ -167,8 +168,9 @@ void Dashboard::BuildProcesses() {
 
 void Dashboard::UpdateProcessMap() {
     processMap_.clear();
-    if (snap_)
-        for (auto& p : snap_->processes) processMap_[p.pid] = &p;
+    processMapOwner_ = snap_;
+    if (snap_ && snap_->processes)
+        for (auto& p : *snap_->processes) processMap_[p.pid] = &p;
 }
 
 const Process* Dashboard::FindProcess(uint32_t pid) const {
@@ -178,13 +180,13 @@ const Process* Dashboard::FindProcess(uint32_t pid) const {
 
 void Dashboard::OpenInspection(uint32_t pid, uint64_t created) {
     selectedPid_ = pid;
-    monitor_.RequestInspection(pid, created);
+    monitor_->RequestInspection(pid, created);
     Navigate(L"İşlem Ayrıntısı");
 }
 
-void Dashboard::CopyRowPayload(RowSlot const& slot) {
-    std::wstring payload = L"PID: " + std::to_wstring(slot.tag.pid);
-    if (!slot.tag.path.empty()) payload += L"\r\n" + slot.tag.path;
+void Dashboard::CopyRowPayload(RowTag const& tag) {
+    std::wstring payload = L"PID: " + std::to_wstring(tag.pid);
+    if (!tag.path.empty()) payload += L"\r\n" + tag.path;
     theme::CopyTextToClipboard(payload);
     if (status_) status_.Text(hstring(Localizer::T(L"PID ve dosya yolu panoya kopyalandı")));
 }
@@ -224,17 +226,27 @@ media::ImageSource Dashboard::ProcessIcon(std::wstring_view path) {
 }
 
 void Dashboard::UpdateProcessTable() {
-    if (!snap_ || !tablePool_.Ready()) return;
+    if (!snap_ || !snap_->processes || !tablePool_.Ready()) return;
+    const theme::FilterQuery query{filter_};
     std::vector<const Process*> processes;
-    processes.reserve(snap_->processes.size());
-    for (auto& p : snap_->processes) {
-        if (theme::Match(p.name, filter_) || theme::Match(std::to_wstring(p.pid), filter_)) processes.push_back(&p);
+    processes.reserve(snap_->processes->size());
+    for (auto& p : *snap_->processes) {
+        if (query.empty() || query.Matches(p.name) || (filter_[0] >= L'0' && filter_[0] <= L'9' && query.Matches(std::to_wstring(p.pid)))) processes.push_back(&p);
     }
     const bool detailed = page_ != L"Genel Bakış";
     if (page_ == L"Genel Bakış") {
-        std::ranges::stable_sort(processes, [](const Process* a, const Process* b) {
-            return a->cpu.value_or(-1) > b->cpu.value_or(-1);
+        const auto count = std::min(overviewProcessRows_, processes.size());
+        std::ranges::partial_sort(processes, processes.begin() + static_cast<std::ptrdiff_t>(count),
+            [](const Process* a, const Process* b) { return a->cpu.value_or(-1) > b->cpu.value_or(-1); });
+    } else if (sort_ == L"Ad") {
+        std::vector<std::pair<std::wstring, const Process*>> keyed;
+        keyed.reserve(processes.size());
+        for (auto* p : processes) keyed.emplace_back(theme::Lower(p->name), p);
+        std::ranges::sort(keyed, [&](const auto& a, const auto& b) {
+            return ascending_ ? a.first < b.first : a.first > b.first;
         });
+        processes.clear();
+        for (auto& [key, p] : keyed) processes.push_back(p);
     } else {
         auto compare = [&](const Process* a, const Process* b) {
             int result = 0;
@@ -256,10 +268,16 @@ void Dashboard::UpdateProcessTable() {
                 const auto left = a->readRate.value_or(0) + a->writeRate.value_or(0);
                 const auto right = b->readRate.value_or(0) + b->writeRate.value_or(0);
                 result = left < right ? -1 : left > right ? 1 : 0;
-            } else if (sort_ == L"İzlek") {
+            } else if (sort_ == L"İş parçacığı") {
                 result = a->threads < b->threads ? -1 : a->threads > b->threads ? 1 : 0;
             } else if (sort_ == L"Handle") {
                 const auto left = a->handles.value_or(0), right = b->handles.value_or(0);
+                result = left < right ? -1 : left > right ? 1 : 0;
+            } else if (sort_ == L"TCP ↓") {
+                const auto left = a->netIn.value_or(-1.0), right = b->netIn.value_or(-1.0);
+                result = left < right ? -1 : left > right ? 1 : 0;
+            } else if (sort_ == L"TCP ↑") {
+                const auto left = a->netOut.value_or(-1.0), right = b->netOut.value_or(-1.0);
                 result = left < right ? -1 : left > right ? 1 : 0;
             } else {
                 const auto left = a->cpu.value_or(-1.0), right = b->cpu.value_or(-1.0);
@@ -279,7 +297,7 @@ void Dashboard::UpdateProcessTable() {
             slot.built = true;
             slot.grid.ColumnDefinitions().Clear();
             if (detailed) {
-                for (double w : {2.5, 0.65, 0.95, 1.25, 0.9, 1.1, 1.0, 0.65, 0.7}) slot.grid.ColumnDefinitions().Append(theme::Col(w));
+                for (double w : {2.2, 0.55, 0.85, 1.1, 0.8, 1.0, 0.9, 0.8, 0.65, 0.85, 0.85}) slot.grid.ColumnDefinitions().Append(theme::Col(w));
             } else {
                 for (double w : {2.9, 0.65, 0.95, 1.25, 0.9}) slot.grid.ColumnDefinitions().Append(theme::Col(w));
             }
@@ -304,7 +322,7 @@ void Dashboard::UpdateProcessTable() {
             slot.identity.Children().Append(slot.iconTile);
             slot.identity.Children().Append(slot.name);
             slot.grid.Children().Append(slot.identity);
-            const size_t cellCount = detailed ? 8 : 4;
+            const size_t cellCount = detailed ? 10 : 4;
             slot.cells.resize(cellCount);
             for (size_t i = 0; i < cellCount; ++i) {
                 auto t = Text(L"", 13, false, i == 1 ? 650 : 400);
@@ -316,44 +334,48 @@ void Dashboard::UpdateProcessTable() {
                 slot.grid.Children().Append(t);
                 slot.cells[i].view = t;
             }
-            RowSlot* raw = &slot;
+            auto weak = slot.weak_from_this();
             slot.border.IsTabStop(true);
             slot.border.UseSystemFocusVisuals(true);
-            slot.border.Tapped([this, raw](auto&&, auto&&) {
-                if (raw->tag.pid) OpenInspection(raw->tag.pid, raw->tag.created);
+            slot.border.Tapped([this, weak](auto&&, auto&&) {
+                if (auto row = weak.lock(); row && row->tag.pid) OpenInspection(row->tag.pid, row->tag.created);
             });
-            slot.border.KeyDown([this, raw](auto&&, x::Input::KeyRoutedEventArgs const& args) {
+            slot.border.KeyDown([this, weak](auto&&, x::Input::KeyRoutedEventArgs const& args) {
                 const auto key = args.Key();
-                if ((key == winrt::Windows::System::VirtualKey::Enter || key == winrt::Windows::System::VirtualKey::Space) && raw->tag.pid) {
+                auto row = weak.lock();
+                if ((key == winrt::Windows::System::VirtualKey::Enter || key == winrt::Windows::System::VirtualKey::Space) && row && row->tag.pid) {
                     args.Handled(true);
-                    OpenInspection(raw->tag.pid, raw->tag.created);
+                    OpenInspection(row->tag.pid, row->tag.created);
                 }
             });
             x::Automation::AutomationProperties::SetAutomationId(slot.border, hstring(L"ProcessRow"));
+            x::Automation::AutomationProperties::SetHelpText(slot.border, hstring(Localizer::T(L"Ayrıntıları açmak için Enter")));
             MenuFlyout menu;
-            auto addItem = [&](const wchar_t* label, std::function<void(RowSlot&)> action) {
+            menu.Opening([weak](auto&&, auto&&) { if (auto row = weak.lock()) row->contextTag = row->tag; });
+            auto addItem = [&](const wchar_t* label, std::function<void(const RowTag&)> action) {
                 MenuFlyoutItem item;
                 item.Text(hstring(Localizer::T(label)));
-                item.Click([raw, action = std::move(action)](auto&&, auto&&) {
-                    if (raw->tag.pid) action(*raw);
+                item.Click([weak, action = std::move(action)](auto&&, auto&&) {
+                    if (auto row = weak.lock(); row && row->contextTag.pid) action(row->contextTag);
                 });
                 menu.Items().Append(item);
             };
-            addItem(L"İşlem ayrıntısını aç", [this](RowSlot& s) { OpenInspection(s.tag.pid, s.tag.created); });
-            addItem(L"Dosya konumunu aç", [this](RowSlot& s) {
-                if (!s.tag.path.empty()) {
-                    std::wstring args = L"/select,\"" + s.tag.path + L"\"";
+            addItem(L"İşlem ayrıntısını aç", [this](const RowTag& tag) { OpenInspection(tag.pid, tag.created); });
+            addItem(L"Dosya konumunu aç", [this](const RowTag& tag) {
+                if (!tag.path.empty()) {
+                    std::wstring args = L"/select,\"" + tag.path + L"\"";
                     ShellExecuteW(hwnd_, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
                 } else if (status_) {
                     status_.Text(hstring(Localizer::T(L"Dosya yolu bilinmiyor")));
                 }
             });
-            addItem(L"Kare analizine gönder", [this](RowSlot& s) {
-                frameTargetPid_ = s.tag.pid;
-                frameTargetName_ = s.tag.name;
+            addItem(L"Kare analizine gönder", [this](const RowTag& tag) {
+                frameTargetPid_ = tag.pid;
+                frameTargetCreated_ = tag.created;
+                frameTargetName_ = tag.name;
                 Navigate(L"Kare analizi");
             });
-            addItem(L"PID ve dosya yolunu kopyala", [this](RowSlot& s) { CopyRowPayload(s); });
+            addItem(L"PID ve dosya yolunu kopyala", [this](const RowTag& tag) { CopyRowPayload(tag); });
             slot.menu = menu;
             slot.border.ContextFlyout(menu);
         }
@@ -395,6 +417,7 @@ void Dashboard::UpdateProcessTable() {
             slot.automationText = automation;
             x::Automation::AutomationProperties::SetName(slot.border, hstring(automation));
         }
+        x::Automation::AutomationProperties::SetAutomationId(slot.border, hstring(L"ProcessRow_" + std::to_wstring(p.pid)));
         TablePool::SetCellText(slot.cells[0], std::to_wstring(p.pid));
         TablePool::SetCellText(slot.cells[1], FormatMetric(p.cpu, L"%"));
         TablePool::SetCellText(slot.cells[2], p.memory ? FormatBytes(static_cast<double>(*p.memory)) : L"—");
@@ -404,13 +427,16 @@ void Dashboard::UpdateProcessTable() {
             TablePool::SetCellText(slot.cells[5], FormatRate(p.readRate && p.writeRate ? Number(*p.readRate + *p.writeRate) : Number{}));
             TablePool::SetCellText(slot.cells[6], std::to_wstring(p.threads));
             TablePool::SetCellText(slot.cells[7], p.handles ? std::to_wstring(*p.handles) : L"—");
+            TablePool::SetCellText(slot.cells[8], FormatRate(p.netIn));
+            TablePool::SetCellText(slot.cells[9], FormatRate(p.netOut));
         }
     }
     tablePool_.ShowOnly(visible);
+    SetEmptyState(table_, visible == 0 && filter_.empty(), L"Bu sağlayıcı erişilebilir veri bildirmedi");
     if (pagination_) {
         const std::wstring range = std::to_wstring(processes.empty() ? 0 : offset_ + 1) + L"–" +
                                    std::to_wstring(std::min(offset_ + max, processes.size()));
-        if (Localizer::Language() == L"en") {
+        if (Localizer::IsEnglish()) {
             pagination_.Text(hstring(std::to_wstring(processes.size()) + L" processes · " + range));
         } else {
             pagination_.Text(hstring(std::to_wstring(processes.size()) + L" işlem · " + range));
@@ -457,12 +483,14 @@ void Dashboard::BuildConnections() {
 }
 
 void Dashboard::UpdateConnectionsTable() {
-    if (!snap_ || !tablePool_.Ready()) return;
+    if (!snap_ || !snap_->connections || !tablePool_.Ready()) return;
+    const theme::FilterQuery query{filter_};
     std::vector<const Connection*> rows;
-    for (auto& item : snap_->connections) {
+    for (auto& item : *snap_->connections) {
         const Process* owner = FindProcess(item.pid);
-        if (theme::Match(item.local, filter_) || theme::Match(item.remote, filter_) || theme::Match(std::to_wstring(item.pid), filter_) ||
-            theme::Match(item.protocol, filter_) || theme::Match(item.state, filter_) || (owner && theme::Match(owner->name, filter_))) {
+        if (query.empty() || query.Matches(item.local) || query.Matches(item.remote) || query.Matches(item.protocol) ||
+            query.Matches(item.state) || (owner && query.Matches(owner->name)) ||
+            ((filter_[0] >= L'0' && filter_[0] <= L'9') && query.Matches(std::to_wstring(item.pid)))) {
             rows.push_back(&item);
         }
     }
@@ -487,17 +515,18 @@ void Dashboard::UpdateConnectionsTable() {
             }
             slot.border.Padding({8, 5, 8, 5});
             slot.border.CornerRadius({6, 6, 6, 6});
-            RowSlot* raw = &slot;
+            auto weak = slot.weak_from_this();
             slot.border.IsTabStop(true);
             slot.border.UseSystemFocusVisuals(true);
-            slot.border.Tapped([this, raw](auto&&, auto&&) {
-                if (raw->tag.created) OpenInspection(raw->tag.pid, raw->tag.created);
+            slot.border.Tapped([this, weak](auto&&, auto&&) {
+                if (auto row = weak.lock(); row && row->tag.created) OpenInspection(row->tag.pid, row->tag.created);
             });
-            slot.border.KeyDown([this, raw](auto&&, x::Input::KeyRoutedEventArgs const& args) {
+            slot.border.KeyDown([this, weak](auto&&, x::Input::KeyRoutedEventArgs const& args) {
                 const auto key = args.Key();
-                if ((key == winrt::Windows::System::VirtualKey::Enter || key == winrt::Windows::System::VirtualKey::Space) && raw->tag.created) {
+                auto row = weak.lock();
+                if ((key == winrt::Windows::System::VirtualKey::Enter || key == winrt::Windows::System::VirtualKey::Space) && row && row->tag.created) {
                     args.Handled(true);
-                    OpenInspection(raw->tag.pid, raw->tag.created);
+                    OpenInspection(row->tag.pid, row->tag.created);
                 }
             });
             x::Automation::AutomationProperties::SetAutomationId(slot.border, hstring(L"ConnectionRow"));
@@ -528,7 +557,7 @@ void Dashboard::UpdateConnectionsTable() {
     }
     tablePool_.ShowOnly(visible);
     if (pagination_) {
-        if (Localizer::Language() == L"en") {
+        if (Localizer::IsEnglish()) {
             pagination_.Text(hstring(std::to_wstring(rows.size()) + L" connectable endpoints"));
         } else {
             pagination_.Text(hstring(std::to_wstring(rows.size()) + L" bağlanabilir uç nokta"));
@@ -537,7 +566,7 @@ void Dashboard::UpdateConnectionsTable() {
 }
 
 void Dashboard::BuildInspection() {
-    Header(L"İşlem ayrıntısı · " + std::to_wstring(selectedPid_), L"Gerçek işlem zamanları, bellek, modüller ve izlekler");
+    Header(L"İşlem ayrıntısı · " + std::to_wstring(selectedPid_), L"Gerçek işlem zamanları, bellek, modüller ve iş parçacıkları");
     body_.Children().Append(Button(L"İşlemlere dön", [this] { Navigate(L"İşlemler"); }));
     table_ = Stack(false, 8);
     body_.Children().Append(table_);
@@ -546,7 +575,7 @@ void Dashboard::BuildInspection() {
 void Dashboard::UpdateInspectionTable() {
     if (!table_) return;
     table_.Children().Clear();
-    auto data = monitor_.Inspection();
+    auto data = monitor_->Inspection();
     if (!data) {
         table_.Children().Append(Card(Text(L"İşlem ayrıntıları okunuyor", 14, true)));
         return;

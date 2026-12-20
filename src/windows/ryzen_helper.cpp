@@ -2,7 +2,10 @@
 #include <intrin.h>
 #include <iostream>
 #include <string>
+#include <string_view>
 #include <cmath>
+#include <exception>
+#include <iterator>
 #include <IPlatform.h>
 #include <IDeviceManager.h>
 #include <ICPUEx.h>
@@ -34,18 +37,24 @@ void read(ICPUEx* cpu){
 }
 }
 int main(int argc,char** argv){
-    wchar_t exePath[MAX_PATH]{};GetModuleFileNameW(nullptr,exePath,MAX_PATH);
-    std::wstring directory=exePath;directory.resize(directory.find_last_of(L"\\"));
-    SetCurrentDirectoryW(directory.c_str());
-    HMODULE module=LoadLibraryExW((directory+L"\\Platform.dll").c_str(),nullptr,LOAD_WITH_ALTERED_SEARCH_PATH);
-    if(!module){std::cout<<"ERROR\tSDK_LOAD\nEND\n";return 1;}
-    using Function=IPlatform&(*)();auto get=reinterpret_cast<Function>(GetProcAddress(module,"GetPlatform"));
-    if(!get){FreeLibrary(module);std::cout<<"ERROR\tSDK_EXPORT\nEND\n";return 1;}
-    IPlatform& platform=get();if(!platform.Init()){FreeLibrary(module);std::cout<<"ERROR\tSDK_INIT\nEND\n";return 1;}
-    auto* cpu=static_cast<ICPUEx*>(platform.GetIDeviceManager().GetDevice(dtCPU,0));
-    if(cpu){if(argc>1&&std::string_view(argv[1])=="--once")read(cpu);else{std::string command;while(std::getline(std::cin,command)){if(command=="quit")break;if(command=="sample")read(cpu);}}}
-    else std::cout<<"ERROR\tCPU_DEVICE\nEND\n"<<std::flush;
-    platform.UnInit();FreeLibrary(module);return cpu?0:1;
+    try{
+        std::wstring directory(32768,L'\0');
+        const DWORD length=GetModuleFileNameW(nullptr,directory.data(),static_cast<DWORD>(directory.size()));
+        if(!length||length>=directory.size()){std::cout<<"ERROR\tPATH\nEND\n"<<std::flush;return 1;}
+        directory.resize(length);
+        const auto slash=directory.find_last_of(L"\\");
+        if(slash==std::wstring::npos){std::cout<<"ERROR\tPATH\nEND\n"<<std::flush;return 1;}
+        directory.resize(slash);
+        HMODULE module=LoadLibraryExW((directory+L"\\Platform.dll").c_str(),nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if(!module){std::cout<<"ERROR\tSDK_LOAD\nEND\n"<<std::flush;return 1;}
+        using Function=IPlatform&(*)();auto get=reinterpret_cast<Function>(GetProcAddress(module,"GetPlatform"));
+        if(!get){FreeLibrary(module);std::cout<<"ERROR\tSDK_EXPORT\nEND\n"<<std::flush;return 1;}
+        IPlatform& platform=get();if(!platform.Init()){FreeLibrary(module);std::cout<<"ERROR\tSDK_INIT\nEND\n"<<std::flush;return 1;}
+        auto* cpu=static_cast<ICPUEx*>(platform.GetIDeviceManager().GetDevice(dtCPU,0));
+        if(cpu){if(argc>1&&std::string_view(argv[1])=="--once")read(cpu);else{std::string command;while(std::getline(std::cin,command)){if(command=="quit")break;if(command=="sample")read(cpu);}}}
+        else std::cout<<"ERROR\tCPU_DEVICE\nEND\n"<<std::flush;
+        platform.UnInit();FreeLibrary(module);return cpu?0:1;
+    }catch(const std::exception& e){
+        std::cout<<"ERROR\tEXCEPTION\t"<<e.what()<<"\nEND\n"<<std::flush;return 1;
+    }
 }
-
-

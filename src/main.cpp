@@ -34,11 +34,11 @@ struct App : ApplicationT<App, Markup::IXamlMetadataProvider> {
         dashboard = std::make_unique<sysmon::ui::Dashboard>(window);
         dashboard->Open();
     }
-    XamlTypeInfo::XamlControlsXamlMetaDataProvider provider;
-    std::unique_ptr<sysmon::ui::Dashboard> dashboard;
     Window window{nullptr};
+    std::unique_ptr<sysmon::ui::Dashboard> dashboard;
+    XamlTypeInfo::XamlControlsXamlMetaDataProvider provider;
 };
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR commandLine, int) {
+int WINAPI wWinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPWSTR commandLine, _In_ int) {
     const bool verify=std::wstring_view(commandLine)==L"--verify";
     try {
         init_apartment(apartment_type::single_threaded);
@@ -53,14 +53,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR commandLine, int) {
                 snapshot=monitor.Latest();inventory=monitor.Hardware();
             }while(sysmon::Clock::now()<deadline&&(!inventory->ready||!snapshot->cpu||!snapshot->ram||snapshot->serial<3));
             std::ofstream result(sysmon::DataPath()/L"release-verification.txt");
-            result<<"runtime=loaded\nserial="<<snapshot->serial<<"\nprocesses="<<snapshot->processes.size()<<"\nreadings="<<snapshot->readings.size()<<"\ninventory_ready="<<inventory->ready<<"\ncollection_ms="<<snapshot->reportMs<<"\n";
+            result<<"runtime=loaded\nserial="<<snapshot->serial<<"\nprocesses="<<(snapshot->processes?snapshot->processes->size():0)<<"\nreadings="<<snapshot->readings.size()<<"\ninventory_ready="<<inventory->ready<<"\ncollection_ms="<<snapshot->reportMs<<"\n";
             for(auto& r:snapshot->readings){
                 if(r.value&&r.entity==L"Sensörler"&&r.label.find(L"CPU sıcaklığı")!=r.label.npos)result<<"cpu_temperature="<<*r.value<<"\n";
             }
             if(snapshot->cpu)result<<"cpu_percent="<<*snapshot->cpu<<"\n";
             if(snapshot->ram)result<<"ram_percent="<<*snapshot->ram<<"\n";
+            result.flush();
             monitor.Stop();
-            return snapshot->cpu&&snapshot->ram&&inventory->ready?0:2;
+            return snapshot->cpu&&snapshot->ram&&inventory->ready&&snapshot->serial>=3&&result?0:2;
         }
         Application::Start([](auto&&) { make<App>(); });
 

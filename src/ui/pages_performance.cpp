@@ -8,7 +8,7 @@ using namespace controls;
 
 void Dashboard::BuildPerformance() {
     if (page_ == L"CPU") {
-        Header(L"İşlemci", L"Çekirdekler, izlekler, frekans ve performans sayaçları");
+        Header(L"İşlemci", L"Çekirdekler, iş parçacıkları, frekans ve performans sayaçları");
         Metrics({{L"CPU", L"Toplam CPU kullanımı", palette_.cpu}, {L"CPU sıcaklık", L"Paket sıcaklığı", palette_.disk}, {L"CPU güç", L"Paket gücü (PPT)", palette_.gpu}, {L"Uptime", L"Çalışma süresi", palette_.accent}});
         AddChart(L"İşlemci kullanımı", {{L"CPU", palette_.cpu}}, false, 195);
         auto view = Stack(false, 10);
@@ -90,11 +90,12 @@ void Dashboard::BuildPerformance() {
 
 void Dashboard::UpdatePerformanceTable() {
     if (!snap_ || !tablePool_.Ready()) return;
+    const theme::FilterQuery query{filter_};
     size_t visible = 0;
     if (page_ == L"Sensörler") {
         for (auto& reading : snap_->readings) {
             if (reading.entity != L"Sensörler") continue;
-            if (!theme::Match(reading.label, filter_) && !theme::Match(reading.source, filter_)) continue;
+            if (!query.Matches(reading.label) && !query.Matches(reading.source)) continue;
             auto& slot = tablePool_.Slot(visible);
             if (!slot.built) {
                 slot.built = true;
@@ -139,12 +140,13 @@ void Dashboard::UpdatePerformanceTable() {
             ++visible;
         }
         tablePool_.ShowOnly(visible);
+        SetEmptyState(table_, visible == 0 && filter_.empty(), L"Bu sağlayıcı erişilebilir veri bildirmedi");
         return;
     }
     const std::wstring group = page_ == L"Depolama" ? L"Disk" : page_;
     for (const auto& reading : snap_->readings) {
         if (reading.entity != group) continue;
-        if (!theme::Match(reading.label, filter_) && !theme::Match(reading.source, filter_)) continue;
+        if (!query.Matches(reading.label) && !query.Matches(reading.source)) continue;
         auto& slot = tablePool_.Slot(visible);
         if (!slot.built) {
             slot.built = true;
@@ -185,6 +187,7 @@ void Dashboard::UpdatePerformanceTable() {
         ++visible;
     }
     tablePool_.ShowOnly(visible);
+    SetEmptyState(table_, visible == 0 && filter_.empty() && !(page_ == L"Depolama" || page_ == L"Ağ"), L"Bu sağlayıcı erişilebilir veri bildirmedi");
     if (page_ == L"Depolama" || page_ == L"Ağ") {
         if (inv_ && inv_->ready) {
             if (!performanceInventoryBuilt_ || performanceInventoryPtr_ != inv_.get() || performanceInventoryFilter_ != filter_) {
@@ -192,7 +195,7 @@ void Dashboard::UpdatePerformanceTable() {
                 auto it = inv_->pages.find(page_);
                 if (it != inv_->pages.end()) {
                     for (auto& groupItem : it->second)
-                        if (theme::Match(groupItem.name, filter_)) AddFields(groupItem);
+                        if (query.Matches(groupItem.name)) AddFields(groupItem);
                 }
                 performanceInventoryBuilt_ = true;
                 performanceInventoryPtr_ = inv_.get();

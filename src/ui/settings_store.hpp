@@ -20,6 +20,7 @@ struct AppSettings {
     int width{1460};
     int height{920};
     bool maximized{false};
+    int dpi{96};
 };
 
 class SettingsStore {

@@ -38,6 +38,13 @@ Name: "startup"; Description: "Start {#MyAppName} when I sign in"; GroupDescript
 
 [Files]
 Source: "..\dist\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\LICENSE";                DestDir: "{app}"; Flags: ignoreversion
+Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\README.md";              DestDir: "{app}"; Flags: ignoreversion
+Source: "..\README.tr.md";           DestDir: "{app}"; Flags: ignoreversion
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{localappdata}\SysMonitorUltimate\RyzenBridge"
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

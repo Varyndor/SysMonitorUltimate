@@ -5,6 +5,7 @@
 /out/
 /.vs/
 /out_test/
+/docs/IMPLEMENTATION_PLAN.tr.md
 
 # Downloaded toolchain, SDK headers and generated WinApp runtime
 /.winapp/

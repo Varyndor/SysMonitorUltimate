@@ -27,6 +27,8 @@ std::wstring VariantText(const VARIANT& v) {
             std::wstring one;
             if(type==VT_BSTR){BSTR s{};if(SUCCEEDED(SafeArrayGetElement(v.parray,&i,&s))&&s){one=s;SysFreeString(s);}}
             else if(type==VT_I4||type==VT_UI4){LONG l{};if(SUCCEEDED(SafeArrayGetElement(v.parray,&i,&l)))one=std::to_wstring(l);}
+            else if(type==VT_I2||type==VT_UI2){SHORT s{};if(SUCCEEDED(SafeArrayGetElement(v.parray,&i,&s)))one=std::to_wstring(type==VT_UI2?static_cast<unsigned short>(s):s);}
+            else if(type==VT_UI1){BYTE b{};if(SUCCEEDED(SafeArrayGetElement(v.parray,&i,&b)))one=std::to_wstring(b);}
             if(!one.empty()){if(!text.empty())text+=L", ";text+=one;}
         }return text;
     }
@@ -38,7 +40,9 @@ std::wstring VariantText(const VARIANT& v) {
 }
 struct Apartment {
     HRESULT hr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-    ~Apartment(){if(SUCCEEDED(hr))CoUninitialize();}
+    bool owned=SUCCEEDED(hr);
+    ~Apartment(){if(owned)CoUninitialize();}
+    bool Usable()const{return SUCCEEDED(hr)||hr==RPC_E_CHANGED_MODE;}
 };
 struct QuerySpec {
     const wchar_t* page;
@@ -51,16 +55,17 @@ struct QuerySpec {
 };
 class Wmi {
 public:
-    Wmi(){CoCreateInstance(CLSID_WbemLocator,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(locator_.GetAddressOf()));}
+    Wmi(){locatorHr_=CoCreateInstance(CLSID_WbemLocator,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(locator_.GetAddressOf()));}
     std::vector<Group> Query(const QuerySpec& q,std::stop_token stop){
-        std::vector<Group> result;if(!locator_||stop.stop_requested())return result;
+        std::vector<Group> result;if(stop.stop_requested())return result;
+        if(!locator_)return failure(q,FAILED(locatorHr_)?locatorHr_:E_NOINTERFACE);
         auto key=std::wstring(q.space);auto& services=connections_[key];
         if(!services){
             BSTR ns=SysAllocString(q.space);
             HRESULT hr=locator_->ConnectServer(ns,nullptr,nullptr,nullptr,WBEM_FLAG_CONNECT_USE_MAX_WAIT,nullptr,nullptr,services.GetAddressOf());SysFreeString(ns);
             if(FAILED(hr)||!services){return failure(q,hr);}
             hr=CoSetProxyBlanket(services.Get(),RPC_C_AUTHN_WINNT,RPC_C_AUTHZ_NONE,nullptr,RPC_C_AUTHN_LEVEL_CALL,RPC_C_IMP_LEVEL_IMPERSONATE,nullptr,EOAC_NONE);
-            if(FAILED(hr))return failure(q,hr);
+            if(FAILED(hr)){services.Reset();return failure(q,hr);}
         }
         std::wstring sql=L"SELECT ";for(size_t i=0;i<q.fields.size();++i){if(i)sql+=L",";sql+=q.fields[i];} sql+=L" FROM ";sql+=q.klass;
         ComPtr<IEnumWbemClassObject> e;BSTR language=SysAllocString(L"WQL"),statement=SysAllocString(sql.c_str());
@@ -98,6 +103,7 @@ private:
         return {{q.heading,{{L"Durum",L"Veri sunulmadı / erişim yok"},{L"Kaynak",q.klass},{L"Sonuç",code}}}};
     }
     ComPtr<IWbemLocator> locator_;
+    HRESULT locatorHr_{};
     std::map<std::wstring,ComPtr<IWbemServices>> connections_;
 };
 void Applications(Inventory& inv,std::stop_token stop){
@@ -163,14 +169,26 @@ void Events(Inventory& inv,std::stop_token stop,const wchar_t* channel,int limit
             std::vector<std::byte> bytes(used);
             if(EvtRender(context,event,EvtRenderEventValues,used,bytes.data(),&used,&props)&&props>=4){
                 auto* v=reinterpret_cast<EVT_VARIANT*>(bytes.data());
+                auto uintField=[](const EVT_VARIANT& x)->std::wstring{
+                    switch(x.Type){
+                    case EvtVarTypeUInt16:return std::to_wstring(x.UInt16Val);
+                    case EvtVarTypeUInt32:return std::to_wstring(x.UInt32Val);
+                    case EvtVarTypeUInt64:return std::to_wstring(x.UInt64Val);
+                    case EvtVarTypeSByte:  return std::to_wstring(x.SByteVal);
+                    case EvtVarTypeByte:   return std::to_wstring(x.ByteVal);
+                    case EvtVarTypeInt16:  return std::to_wstring(x.Int16Val);
+                    case EvtVarTypeInt32:  return std::to_wstring(x.Int32Val);
+                    default:               return L"—";
+                    }
+                };
                 std::wstring provider=v[0].Type==EvtVarTypeString&&v[0].StringVal?v[0].StringVal:L"Windows";
-                Group g{provider,{{L"Kanal",channel},{L"Olay kimliği",std::to_wstring(v[1].UInt16Val)},{L"Seviye",std::to_wstring(v[2].ByteVal)}}};
+                Group g{provider,{{L"Kanal",channel},{L"Olay kimliği",uintField(v[1])},{L"Seviye",uintField(v[2])}}};
                 if(v[3].Type==EvtVarTypeFileTime){
                     ULARGE_INTEGER n{};n.QuadPart=v[3].FileTimeVal;FILETIME f{n.LowPart,n.HighPart};SYSTEMTIME st{};if(FileTimeToSystemTime(&f,&st)){
                         wchar_t dt[64]{};swprintf_s(dt,L"%04u-%02u-%02u %02u:%02u:%02u UTC",st.wYear,st.wMonth,st.wDay,st.wHour,st.wMinute,st.wSecond);g.fields.emplace_back(L"Zaman",dt);
                     }
                 }
-                const bool english=ui::Localizer::Language()==L"en";
+                const bool english=ui::Localizer::IsEnglish();
                 auto cached=metadataCache.find(provider);
                 EVT_HANDLE metadata=nullptr;
                 if(cached==metadataCache.end()){
@@ -246,25 +264,52 @@ std::vector<Reading> DiscoverStorageSensors(std::stop_token stop){
 void DiscoverAdvancedInventory(Inventory& inventory,std::stop_token stop);
 Inventory DiscoverInventory(std::stop_token stop,int eventLimit){
     Inventory inv;
-    Apartment apartment; if(FAILED(apartment.hr))return inv;
-    CoInitializeSecurity(nullptr,-1,nullptr,nullptr,RPC_C_AUTHN_LEVEL_DEFAULT,RPC_C_IMP_LEVEL_IMPERSONATE,nullptr,EOAC_NONE,nullptr);
+    Apartment apartment;
+    if(!apartment.Usable()){
+        wchar_t code[32]{};swprintf_s(code,L"0x%08X",static_cast<unsigned>(apartment.hr));
+        inv.pages[L"Donanım"].push_back({L"Envanter sorgusu",{{L"Durum",L"COM başlatılamadı"},{L"Sonuç",code}}});
+        inv.ready=true;
+        return inv;
+    }
+    const HRESULT security=CoInitializeSecurity(nullptr,-1,nullptr,nullptr,RPC_C_AUTHN_LEVEL_DEFAULT,RPC_C_IMP_LEVEL_IMPERSONATE,nullptr,EOAC_NONE,nullptr);
+    if(FAILED(security)&&security!=RPC_E_TOO_LATE){
+        wchar_t code[32]{};swprintf_s(code,L"0x%08X",static_cast<unsigned>(security));
+        inv.pages[L"Donanım"].push_back({L"COM",{{L"Durum",L"Veri sunulmadı / erişim yok"},{L"Sonuç",code}}});
+    }
     Wmi wmi;
     const QuerySpec specs[]={
-        {L"Donanım",L"İşlemci",L"Win32_Processor",L"Name",{L"Name",L"Manufacturer",L"NumberOfCores",L"NumberOfLogicalProcessors",L"NumberOfEnabledCore",L"MaxClockSpeed",L"CurrentClockSpeed",L"L2CacheSize",L"L3CacheSize",L"SocketDesignation",L"Architecture",L"VirtualizationFirmwareEnabled",L"Revision"}},
-        {L"Donanım",L"Anakart",L"Win32_BaseBoard",L"Product",{L"Manufacturer",L"Product",L"Version",L"HostingBoard"}},
-        {L"Donanım",L"BIOS",L"Win32_BIOS",L"SMBIOSBIOSVersion",{L"Manufacturer",L"SMBIOSBIOSVersion",L"ReleaseDate",L"SMBIOSMajorVersion",L"SMBIOSMinorVersion"}},
-        {L"Donanım",L"Bellek modülü",L"Win32_PhysicalMemory",L"DeviceLocator",{L"DeviceLocator",L"BankLabel",L"Manufacturer",L"PartNumber",L"Capacity",L"Speed",L"ConfiguredClockSpeed",L"SMBIOSMemoryType",L"DataWidth",L"TotalWidth",L"ConfiguredVoltage"}},
-        {L"Donanım",L"Ekran kartı",L"Win32_VideoController",L"Name",{L"Name",L"DriverVersion",L"DriverDate",L"VideoProcessor",L"PNPDeviceID",L"CurrentHorizontalResolution",L"CurrentVerticalResolution",L"CurrentRefreshRate"}},
-        {L"Depolama",L"Fiziksel disk",L"Win32_DiskDrive",L"Model",{L"Model",L"FirmwareRevision",L"InterfaceType",L"Size",L"MediaType",L"Status",L"BytesPerSector",L"Partitions",L"DeviceID"}},
-        {L"Depolama",L"Storage",L"MSFT_PhysicalDisk",L"FriendlyName",{L"FriendlyName",L"MediaType",L"BusType",L"Size",L"HealthStatus",L"OperationalStatus",L"FirmwareVersion"},L"ROOT\\Microsoft\\Windows\\Storage"},
+        {L"Donanım",L"İşlemci",L"Win32_Processor",L"Name",{L"Name",L"Manufacturer",L"NumberOfCores",L"NumberOfLogicalProcessors",L"NumberOfEnabledCore",L"MaxClockSpeed",L"CurrentClockSpeed",L"L2CacheSize",L"L3CacheSize",L"L2CacheSpeed",L"L3CacheSpeed",L"SocketDesignation",L"Architecture",L"VirtualizationFirmwareEnabled",L"Revision",L"ProcessorId",L"Description",L"Family",L"Stepping",L"ExtClock",L"CurrentVoltage",L"LoadPercentage",L"Status",L"ThreadCount",L"UpgradeMethod",L"SecondLevelAddressTranslationExtensions",L"VMMonitorModeExtensions"}},
+        {L"Donanım",L"Anakart",L"Win32_BaseBoard",L"Product",{L"Manufacturer",L"Product",L"Version",L"SerialNumber",L"Tag",L"SKU",L"HostingBoard"}},
+        {L"Donanım",L"Kasa",L"Win32_SystemEnclosure",L"Manufacturer",{L"Manufacturer",L"Version",L"SerialNumber",L"SMBIOSAssetTag",L"ChassisTypes"}},
+        {L"Donanım",L"Sistem ürünü",L"Win32_ComputerSystemProduct",L"Name",{L"Vendor",L"Name",L"Version",L"IdentifyingNumber",L"UUID"}},
+        {L"Donanım",L"BIOS",L"Win32_BIOS",L"SMBIOSBIOSVersion",{L"Manufacturer",L"SMBIOSBIOSVersion",L"ReleaseDate",L"SMBIOSMajorVersion",L"SMBIOSMinorVersion",L"SerialNumber",L"SMBIOSPresent",L"BIOSVersion",L"CurrentLanguage",L"InstallableLanguages",L"EmbeddedControllerMajorVersion",L"EmbeddedControllerMinorVersion"}},
+        {L"Donanım",L"Bellek modülü",L"Win32_PhysicalMemory",L"DeviceLocator",{L"DeviceLocator",L"BankLabel",L"Manufacturer",L"PartNumber",L"SerialNumber",L"Capacity",L"Speed",L"ConfiguredClockSpeed",L"SMBIOSMemoryType",L"DataWidth",L"TotalWidth",L"ConfiguredVoltage",L"FormFactor",L"TypeDetail",L"MinVoltage",L"MaxVoltage"}},
+        {L"Donanım",L"Bellek dizisi",L"Win32_PhysicalMemoryArray",L"Location",{L"Use",L"Location",L"MemoryDevices",L"MemoryErrorCorrection",L"MaxCapacity",L"MaxCapacityEx"}},
+        {L"Donanım",L"Önbellek",L"Win32_CacheMemory",L"DeviceID",{L"DeviceID",L"Purpose",L"Level",L"InstalledSize",L"MaxCacheSize",L"Associativity",L"ErrorCorrectType",L"CacheType",L"LineSize",L"BlockSize",L"NumberOfBlocks",L"Location",L"SupportedSRAM",L"CurrentSRAM",L"FlushTimer"}},
+        {L"Donanım",L"Yuva",L"Win32_SystemSlot",L"SlotDesignation",{L"SlotDesignation",L"Status",L"CurrentUsage",L"ConnectorType",L"MaxDataWidth",L"SegmentGroupNumber",L"BusNumber",L"DeviceNumber",L"FunctionNumber",L"ThermalRating",L"VccMixedVoltageSupport",L"Shared",L"SupportsHotPlug",L"Manufacturer",L"PartNumber"}},
+        {L"Donanım",L"Ekran kartı",L"Win32_VideoController",L"Name",{L"Name",L"DriverVersion",L"DriverDate",L"VideoProcessor",L"PNPDeviceID",L"CurrentHorizontalResolution",L"CurrentVerticalResolution",L"CurrentRefreshRate",L"AdapterRAM",L"Status",L"CurrentBitsPerPixel"}},
+        {L"Depolama",L"Fiziksel disk",L"Win32_DiskDrive",L"Model",{L"Model",L"FirmwareRevision",L"InterfaceType",L"Size",L"MediaType",L"Status",L"BytesPerSector",L"Partitions",L"DeviceID",L"Manufacturer",L"SerialNumber",L"PNPDeviceID",L"Index",L"TotalHeads",L"TracksPerCylinder",L"SectorsPerTrack"}},
+        {L"Depolama",L"Bölüm",L"Win32_DiskPartition",L"DeviceID",{L"DeviceID",L"DiskIndex",L"Size",L"StartingOffset",L"Type",L"Bootable",L"BootPartition"}},
+        {L"Depolama",L"Mantıksal disk",L"Win32_LogicalDisk",L"DeviceID",{L"DeviceID",L"VolumeName",L"FileSystem",L"Size",L"FreeSpace",L"DriveType",L"VolumeSerialNumber"}},
+        {L"Depolama",L"Storage",L"MSFT_PhysicalDisk",L"FriendlyName",{L"FriendlyName",L"MediaType",L"BusType",L"Size",L"HealthStatus",L"OperationalStatus",L"FirmwareVersion",L"DeviceId",L"SerialNumber",L"SpindleSpeed",L"Usage"},L"ROOT\\Microsoft\\Windows\\Storage"},
         {L"Depolama",L"Reliability",L"MSFT_StorageReliabilityCounter",L"DeviceId",{L"DeviceId",L"Temperature",L"Wear",L"PowerOnHours",L"ReadErrorsTotal",L"WriteErrorsTotal",L"ReadErrorsUncorrected",L"WriteErrorsUncorrected"},L"ROOT\\Microsoft\\Windows\\Storage"},
-        {L"Windows",L"İşletim sistemi",L"Win32_OperatingSystem",L"Caption",{L"Caption",L"Version",L"BuildNumber",L"OSArchitecture",L"InstallDate",L"LastBootUpTime",L"TotalVisibleMemorySize",L"FreePhysicalMemory",L"Locale"}},
-        {L"Windows",L"Sistem",L"Win32_ComputerSystem",L"Model",{L"Manufacturer",L"Model",L"SystemType",L"NumberOfProcessors",L"NumberOfLogicalProcessors",L"TotalPhysicalMemory",L"HypervisorPresent"}},
-        {L"Ağ",L"Adaptör",L"Win32_NetworkAdapterConfiguration",L"Description",{L"Description",L"IPAddress",L"IPSubnet",L"DefaultIPGateway",L"DNSServerSearchOrder",L"DHCPEnabled",L"IPEnabled"}},
+        {L"Windows",L"İşletim sistemi",L"Win32_OperatingSystem",L"Caption",{L"Caption",L"Version",L"BuildNumber",L"OSArchitecture",L"InstallDate",L"LastBootUpTime",L"TotalVisibleMemorySize",L"FreePhysicalMemory",L"Locale",L"CSName",L"SerialNumber",L"SystemDrive",L"WindowsDirectory",L"ServicePackMajorVersion",L"FreeVirtualMemory",L"TotalVirtualMemorySize"}},
+        {L"Windows",L"Sistem",L"Win32_ComputerSystem",L"Model",{L"Manufacturer",L"Model",L"SystemType",L"NumberOfProcessors",L"NumberOfLogicalProcessors",L"TotalPhysicalMemory",L"HypervisorPresent",L"Domain",L"PartOfDomain",L"Workgroup",L"UserName",L"BootupState",L"ThermalState",L"PCSystemType",L"ChassisSKUNumber",L"SystemFamily",L"SystemSKUNumber"}},
+        {L"Ağ",L"Adaptör",L"Win32_NetworkAdapterConfiguration",L"Description",{L"Description",L"IPAddress",L"IPSubnet",L"DefaultIPGateway",L"DNSServerSearchOrder",L"DHCPEnabled",L"IPEnabled",L"MACAddress",L"DHCPServer",L"DNSDomain",L"ServiceName",L"InterfaceIndex"}},
         {L"Aygıtlar",L"PnP",L"Win32_PnPEntity",L"Name",{L"Name",L"Manufacturer",L"PNPClass",L"Status",L"DeviceID",L"ConfigManagerErrorCode"},L"ROOT\\CIMV2",450},
         {L"Aygıtlar",L"Monitör",L"Win32_DesktopMonitor",L"Name",{L"Name",L"MonitorManufacturer",L"ScreenWidth",L"ScreenHeight",L"Status"}},
         {L"Aygıtlar",L"Ses",L"Win32_SoundDevice",L"Name",{L"Name",L"Manufacturer",L"Status"}},
+        {L"Aygıtlar",L"USB denetleyicisi",L"Win32_USBController",L"Name",{L"Name",L"Manufacturer",L"PNPDeviceID",L"Status"}},
+        {L"Aygıtlar",L"Yazıcı",L"Win32_Printer",L"Name",{L"Name",L"DriverName",L"PortName",L"Default",L"Shared",L"PrinterStatus",L"HorizontalResolution",L"VerticalResolution"}},
+        {L"Aygıtlar",L"Klavye",L"Win32_Keyboard",L"Name",{L"Name",L"Description",L"Layout",L"NumberOfFunctionKeys",L"Status"}},
+        {L"Aygıtlar",L"Fare",L"Win32_PointingDevice",L"Name",{L"Name",L"Manufacturer",L"NumberOfButtons",L"SampleRate",L"Resolution",L"Status"}},
+        {L"Aygıtlar",L"Optik sürücü",L"Win32_CDROMDrive",L"Name",{L"Name",L"Manufacturer",L"Drive",L"MediaType",L"Status",L"Size",L"SerialNumber",L"PNPDeviceID"}},
+        {L"Donanım",L"Fan (WMI)",L"Win32_Fan",L"Name",{L"Name",L"DeviceID",L"Status",L"ActiveCooling",L"DesiredSpeed",L"VariableSpeed",L"PNPDeviceID"}},
+        {L"Donanım",L"Sıcaklık probu (WMI)",L"Win32_TemperatureProbe",L"Name",{L"Name",L"Description",L"CurrentReading",L"MinReadable",L"MaxReadable",L"NominalReading",L"Resolution",L"Tolerance",L"Status",L"PNPDeviceID"}},
+        {L"Donanım",L"Voltaj probu (WMI)",L"Win32_VoltageProbe",L"Name",{L"Name",L"Description",L"CurrentReading",L"MinReadable",L"MaxReadable",L"NominalReading",L"Resolution",L"Tolerance",L"Status",L"PNPDeviceID"}},
+        {L"Donanım",L"Akım probu (WMI)",L"Win32_CurrentProbe",L"Name",{L"Name",L"Description",L"CurrentReading",L"MinReadable",L"MaxReadable",L"NominalReading",L"Resolution",L"Tolerance",L"Status",L"PNPDeviceID"}},
         {L"Windows",L"Pil",L"Win32_Battery",L"Name",{L"Name",L"EstimatedChargeRemaining",L"BatteryStatus",L"DesignVoltage"}},
+        {L"Windows",L"Güncelleme geçmişi",L"Win32_QuickFixEngineering",L"HotFixID",{L"HotFixID",L"Description",L"InstalledBy",L"InstalledOn",L"Caption"},L"ROOT\\CIMV2",200},
         {L"Servisler",L"Servis",L"Win32_Service",L"DisplayName",{L"DisplayName",L"Name",L"State",L"StartMode",L"ProcessId",L"PathName"},L"ROOT\\CIMV2",500},
         {L"Sürücüler",L"Sürücü",L"Win32_PnPSignedDriver",L"DeviceName",{L"DeviceName",L"DriverProviderName",L"DriverVersion",L"DriverDate",L"InfName",L"IsSigned"},L"ROOT\\CIMV2",500},
         {L"Yazılımlar",L"Başlangıç",L"Win32_StartupCommand",L"Name",{L"Name",L"Location",L"Command"}},

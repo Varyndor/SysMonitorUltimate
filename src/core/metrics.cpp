@@ -44,7 +44,8 @@ void EvaluateAlerts(
     std::vector<AlertEvent>& log) {
     for (const auto& [key, value] : samples) {
         const auto rule = thresholds.find(key);
-        if (rule == thresholds.end() || !value) {
+        if (rule == thresholds.end() || !value || !std::isfinite(*value)) {
+            tracker.exceededSince.erase(key);
             continue;
         }
         if (*value >= rule->second) {
@@ -115,20 +116,33 @@ std::optional<GpuEngine> ParseGpuEngine(std::wstring_view name, double value) {
     const auto type=name.find(L"_engtype_",eng);
     if(!name.starts_with(L"pid_") || luid==name.npos || phys==name.npos || eng==name.npos || type==name.npos) return {};
     try {
-        const auto raw=std::stoul(std::wstring(name.substr(4,luid-4)));
-        if(raw>UINT32_MAX) return {};
+        const auto pidText=std::wstring(name.substr(4,luid-4));
+        size_t used=0;
+        const auto raw=std::stoul(pidText,&used);
+        if(used!=pidText.size()||pidText.empty()||pidText.find_first_not_of(L"0123456789")!=pidText.npos||raw>UINT32_MAX) return {};
         auto kind=std::wstring(name.substr(type+9));
         const auto suffix=kind.find(L'#');
-        if(suffix!=kind.npos) kind.resize(suffix);
-        auto key=std::wstring(name.substr(luid+1,type-luid-1));auto adapter=std::wstring(name.substr(luid+1,phys-luid-1));for(auto& ch:key)ch=static_cast<wchar_t>(towlower(ch));for(auto& ch:adapter)ch=static_cast<wchar_t>(towlower(ch));return GpuEngine{std::move(key),std::move(adapter),kind,static_cast<uint32_t>(raw),value};
+        if(suffix!=kind.npos)kind.resize(suffix);
+        auto adapter=std::wstring(name.substr(luid+1,phys-luid-1));for(auto& ch:adapter)ch=static_cast<wchar_t>(towlower(ch));
+        auto engine=std::wstring(name.substr(eng+5,type-eng-5));
+        auto kindKey=kind;for(auto& ch:kindKey)ch=static_cast<wchar_t>(towlower(ch));
+        auto physical=std::wstring(name.substr(phys+6,eng-phys-6));
+        if(physical.empty()||engine.empty()||kind.empty())return {};
+        auto key=adapter+L"|"+physical+L"|"+engine+L"|"+kindKey;
+        return GpuEngine{std::move(key),std::move(adapter),std::move(kind),static_cast<uint32_t>(raw),value};
     } catch(...) { return {}; }
 }
 std::map<std::wstring,double> AggregateGpu(const std::vector<GpuEngine>& engines) {
-    std::map<std::wstring,double> sum;
-    std::map<std::wstring,std::wstring> adapter;
-    for(const auto& e:engines){sum[e.key]+=e.usage; adapter[e.key]=e.adapter;}
+    std::map<std::pair<uint32_t,std::wstring>,double> byProcess;
+    for(const auto& e:engines)byProcess[{e.pid,e.key}]+=e.usage;
+    std::map<std::wstring,double> byEngine;
+    for(const auto& [k,v]:byProcess)byEngine[k.second]+=v;
     std::map<std::wstring,double> output;
-    for(const auto& [key,v]:sum) output[adapter[key]]=std::max(output[adapter[key]],std::clamp(v,0.0,100.0));
+    for(const auto& e:engines){
+        auto it=byEngine.find(e.key);
+        if(it==byEngine.end())continue;
+        output[e.adapter]=std::max(output[e.adapter],std::clamp(it->second,0.0,100.0));
+    }
     return output;
 }
 std::map<uint32_t,double> AggregateProcessGpu(const std::vector<GpuEngine>& engines){
@@ -139,8 +153,10 @@ std::map<uint32_t,double> AggregateProcessGpu(const std::vector<GpuEngine>& engi
     return out;
 }
 std::wstring FormatNumber(double v,int precision){
-    if(!std::isfinite(v)) return L"—";
-    std::wostringstream s; s<<std::fixed<<std::setprecision(precision)<<v; return s.str();
+    if(!std::isfinite(v))return L"—";
+    wchar_t buffer[64]{};
+    swprintf_s(buffer,L"%.*f",precision,v);
+    return buffer;
 }
 std::wstring FormatBytes(double v){
     if(!std::isfinite(v)||v<0) return L"—";

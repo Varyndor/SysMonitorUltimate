@@ -22,6 +22,9 @@ struct Reading {
     std::wstring entity;
     double sampledAt{};
 };
+inline std::wstring ReadingKey(const Reading& r){
+    return r.entity+L" · "+r.label;
+}
 struct AlertEvent {std::wstring metric, status, time;double value{}, threshold{};};
 struct SensorStats { double minimum{}, maximum{}, sum{}; uint64_t count{}; };
 struct Point {
@@ -32,7 +35,7 @@ struct Process {
     uint32_t pid{}, parent{};
     uint64_t created{};
     std::wstring name, path;
-    Number cpu, gpu, readRate, writeRate;
+    Number cpu, gpu, readRate, writeRate, netIn, netOut;
     std::optional<uint64_t> memory, privateBytes;
     uint32_t threads{};std::optional<uint32_t> handles;
 };
@@ -50,12 +53,13 @@ struct Snapshot {
     uint64_t ramTotal{}, ramAvailable{}, commitTotal{}, commitLimit{}, cache{}, kernelPaged{}, kernelNonpaged{};
     Number cpu, ram, gpu, disk, download, upload, read, write;
     std::vector<Reading> readings;
-    std::vector<Process> processes;
-    std::vector<Connection> connections;
+    std::shared_ptr<const std::vector<Process>> processes;
+    std::shared_ptr<const std::vector<Connection>> connections;
     std::map<std::wstring,std::vector<Point>> history;
     std::map<std::wstring,SensorStats> sensorStats;
     std::vector<AlertEvent> alerts;
     std::wstring error;
+    std::vector<std::wstring> providerIssues;
     std::wstring primaryNetwork;
     Number primaryNetworkMbps;
 };
@@ -116,9 +120,12 @@ public:
     int Interval() const;
     void SetPaused(bool paused);
     bool Paused() const;
+    bool InventoryRefreshing() const;
+    void ResetBaselines();
     void RefreshInventory();
     void RequestEvents(int limit);
     void ClearHistory();
+    std::optional<bool> HistoryClearResult() const;
     void ResetHistory();
     void SetHistoryWindow(int seconds);
     void SetHistoryMetric(std::wstring key);
@@ -138,9 +145,12 @@ private:
     int interval_=1000;
     bool paused_=false;
     bool inventoryRequested_=true;
+    bool inventoryRefreshing_{false};
+    bool resetBaselines_{false};
     bool resetHistory_=false;
     bool historyDirty_=false;
     bool clearHistory_=false;
+    std::optional<bool> historyClearResult_;
     int eventLimit_=60;
     int historyWindow_=900;
     std::wstring historyMetric_;

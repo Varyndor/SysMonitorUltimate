@@ -53,7 +53,7 @@ src/
 - `Monitor` arka plan `jthread` iş parçacıklarını yönetir:
   - toplama döngüsü: ayarlı aralıkla `Snapshot` toplar, alarm değerlendirmesini çalıştırır, geçmişe yazar ve değiştirilemez bir `Snapshot` yayımlar.
   - envanter taraması: istek üzerine (dil değişimi, elle yenileme, olaylarda “Daha fazla yükle”) donanım/Windows envanterini yeniler; depolama sensörlerini düzenli aralıklarla tazeler.
-  - işlem inceleme çalışanı: istek üzerine modül/izlek ayrıntılarını üretir.
+  - işlem inceleme çalışanı: istek üzerine modül/iş parçacığı ayrıntılarını üretir.
   - CPU sensör çalışanı: isteğe bağlı Ryzen köprüsünü örnekler.
 - `TraceSession` ve `FrameCapture` gerektiğinde ETW ve PresentMon kayıtlarını çalıştırır.
 - Arayüz bir `DispatcherQueueTimer` ile `Monitor::Latest()` durumunu sorgular. Güncellemeler yerinde uygulanır: metin yalnızca değiştiyse yazılır, tablo satırları `TablePool` ile yeniden kullanılır, grafikler kalıcı çokgen/çizgi/işaretçi şekillerini yeniden kullanır ve grafik yenilemeleri sınırlandırılır. Pencere küçültüldüğünde arayüz güncellemeleri atlanır; tepsi modu yalnızca düşük frekanslı tepsi ipucunu ve alarm bildirimlerini günceller.
@@ -65,6 +65,8 @@ src/
 - Ham örnekler 24 saat, dakikalık özetler 30 gün, saatlik özetler 365 gün saklanır.
 - `Monitor::ClearHistory()` temizleme işini veritabanı bağlantısına sahip çalışan iş parçacığına devreder; böylece bağlantılar arası kilitleme sorunları önlenir. Arayüz önce onay ister.
 - `ExportSnapshot` UTF-8 BOM'lu CSV yazar; `ExportReport` kaçış kuralları ve yerelleştirilmiş rapor başlıklarıyla JSON veya HTML üretir.
+- ETL izleme dosyaları ve kare yakalama CSV dosyaları özetleri hesaplandıktan sonra silinir; `traces/`, `frames/` ve `exports/` klasörleri sınırlı sayıda en yeni dosya ve toplam boyutla budanır (exports: en yeni 20 / 64 MB, frames: en yeni 4 / 64 MB, traces: en yeni 4 / 512 MB).
+- ETW tanılama süreç başlangıç olaylarını yakalamaz; bu yüzden komut satırları ETL dosyalarına yazılmaz.
 
 ## Yerelleştirme
 
@@ -72,7 +74,7 @@ src/
 - `ui/localization.hpp`, `Localizer::T(metin)` ve dil değiştirici sunar:
   - İngilizce sözlük gezinme, sayfalar, düğmeler, ayarlar, tablo başlıkları, sağlayıcı/sensör etiketleri, WMI/SMBIOS alan adları, durumlar ve üretilen etiketleri kapsar.
   - `" · "` ile ayrılmış bileşik etiketler parça parça çevrilir.
-  - Önek/sonek kuralları dinamik etiketleri ve durumları çevirir (örneğin `İzlek 0` → `Thread 0`, `15 saniye` → `15 seconds`, ETW/PresentMon durum kalıpları).
+  - Önek/sonek kuralları dinamik etiketleri ve durumları çevirir (örneğin `Mantıksal işlemci 0` → `Logical processor 0`, `15 saniye` → `15 seconds`, ETW/PresentMon durum kalıpları).
   - Türkçe modda küçük bir görünüm düzeltme haritası, karışık İngilizce sağlayıcı etiketlerini ve ham WMI alan adlarını doğal Türkçeye dönüştürür.
 - Çekirdek sağlayıcılar kararlı iç Türkçe etiketleri korur (geçmiş metrik anahtarları ve arama kimlikleri olarak kullanılır); çeviri sunum sırasında ve dışa aktarmalarda yapılır. Mevcut geçmiş veritabanlarını ve arama kodlarını etkilememesi için iç metrik anahtarlarını değiştirmeyin.
 - Olay günlüğü iletileri İngilizce modda önce en-US kaynaklarını ister, bulunamazsa sistem diline geri döner.
@@ -94,7 +96,7 @@ src/
 - `SettingsStore` varsayılanları, JSON sıra/boşluk bağımsızlığı, doğrulama, gidiş-dönüş; dil ve bildirim ayarları
 - yerelleştirme varsayılanları, sözlük aramaları, bileşik etiketler, dinamik önek/sonekler ve Türkçe teknik düzeltmeler
 
-Güncel test sayısı: **73 kontrol**. `ctest --preset x64-release` ile çalıştırın.
+Güncel test sayısı: **96 çekirdek kontrol** ve 9 saf kütüphane kontrolü (`PureTests`, satıcı SDK'sı gerektirmez). `ctest --preset x64-release` ile çalıştırın. Geçmiş testleri eski ham/dakikalık/saatlik verilerin taşınmasını, başarısız yazım işlemini geri alıp tekrar denemeyi ve raporlardaki hassas alanları kapsar.
 
 Pencere açmadan sürüm doğrulaması:
 - `tools/publish.ps1`, `dist/`, `artifacts/SysMonitorUltimate-<sürüm>-win-x64-portable.zip` ve `.sha256` üretir.

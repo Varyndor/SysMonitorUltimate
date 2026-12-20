@@ -1,6 +1,8 @@
 #include "dashboard.hpp"
 #include <winrt/Microsoft.UI.Input.h>
+#include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <winrt/Microsoft.UI.Xaml.Input.h>
+#include <winrt/Windows.System.h>
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -29,6 +31,7 @@ Border Dashboard::ChartCard(std::wstring_view label, std::vector<std::pair<std::
     Grid host;
     host.Height(height);
     host.HorizontalAlignment(HorizontalAlignment::Stretch);
+    x::Automation::AutomationProperties::SetName(host, hstring(Localizer::T(label) + L" " + Localizer::T(L"grafiği")));
     Canvas axes;
     axes.HorizontalAlignment(HorizontalAlignment::Stretch);
     axes.VerticalAlignment(VerticalAlignment::Stretch);
@@ -91,7 +94,7 @@ Border Dashboard::ChartCard(std::wstring_view label, std::vector<std::pair<std::
         t.VerticalAlignment(VerticalAlignment::Center);
         item.Children().Append(t);
         const std::wstring keyCopy = key;
-        item.Tapped([this, canvas, keyCopy, item](auto&&, auto&&) {
+        auto toggle = [this, canvas, keyCopy, item] {
             for (auto& chart : charts_) {
                 if (chart.canvas == canvas) {
                     ToggleSeries(chart, keyCopy);
@@ -102,6 +105,15 @@ Border Dashboard::ChartCard(std::wstring_view label, std::vector<std::pair<std::
                     }
                     break;
                 }
+            }
+        };
+        item.IsTabStop(true);
+        item.Tapped([toggle](auto&&, auto&&) { toggle(); });
+        item.KeyDown([toggle](auto&&, x::Input::KeyRoutedEventArgs const& args) {
+            const auto key = args.Key();
+            if (key == winrt::Windows::System::VirtualKey::Enter || key == winrt::Windows::System::VirtualKey::Space) {
+                args.Handled(true);
+                toggle();
             }
         });
         legend.Children().Append(item);
@@ -122,7 +134,7 @@ Border Dashboard::ChartCard(std::wstring_view label, std::vector<std::pair<std::
             auto b = Button(seconds == 300 ? L"5 dk" : std::to_wstring(seconds) + L" sn",
                             [this, seconds] {
                                 overviewSeconds_ = seconds;
-                                monitor_.SetHistoryWindow(std::max(900, seconds));
+                                monitor_->SetHistoryWindow(std::max(900, seconds));
                                 BuildPage();
                             },
                             seconds == overviewSeconds_);
@@ -155,11 +167,16 @@ Border Dashboard::ChartCard(std::wstring_view label, std::vector<std::pair<std::
     canvas.SizeChanged([this](auto&& sender, auto&&) {
         auto canvas = sender.template as<Canvas>();
         if (!snap_) return;
-        for (auto& chart : charts_) {
-            if (chart.canvas == canvas) {
-                Draw(chart, *snap_);
-                break;
-            }
+        if (const auto queue = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread()) {
+            queue.TryEnqueue([this, canvas] {
+                if (!snap_) return;
+                for (auto& chart : charts_) {
+                    if (chart.canvas == canvas) {
+                        Draw(chart, *snap_);
+                        break;
+                    }
+                }
+            });
         }
     });
     overlay.PointerMoved([this](auto&& sender, Input::PointerRoutedEventArgs const& args) {
@@ -292,13 +309,25 @@ void Dashboard::Draw(Chart& chart, const Snapshot& snapshot) {
         auto hideAll = [&] {
             for (size_t segment = 0; segment < visual.fills.size(); ++segment) hideSegment(segment);
         };
+        auto trimSegments = [&](size_t keep) {
+            while (visual.fills.size() > keep) {
+                canvas.Children().RemoveAtEnd();
+                canvas.Children().RemoveAtEnd();
+                canvas.Children().RemoveAtEnd();
+                visual.fills.pop_back();
+                visual.lines.pop_back();
+                visual.markers.pop_back();
+            }
+        };
         if (chart.hidden.contains(name)) {
             hideAll();
+            trimSegments(0);
             continue;
         }
         auto it = snapshot.history.find(name);
         if (it == snapshot.history.end()) {
             hideAll();
+            trimSegments(0);
             continue;
         }
         auto ensureSegment = [&](size_t segment) {
@@ -344,13 +373,15 @@ void Dashboard::Draw(Chart& chart, const Snapshot& snapshot) {
             auto& line = visual.lines[segment];
             auto& marker = visual.markers[segment];
             if (points.size() > 1) {
-                fill.Points().Clear();
-                fill.Points().Append({points.front().X, static_cast<float>(top + plotH)});
-                for (auto p : points) fill.Points().Append(p);
-                fill.Points().Append({points.back().X, static_cast<float>(top + plotH)});
+                auto fillPoints = fill.Points();
+                fillPoints.Clear();
+                fillPoints.Append({points.front().X, static_cast<float>(top + plotH)});
+                for (auto p : points) fillPoints.Append(p);
+                fillPoints.Append({points.back().X, static_cast<float>(top + plotH)});
                 fill.Visibility(Visibility::Visible);
-                line.Points().Clear();
-                for (auto p : points) line.Points().Append(p);
+                auto linePoints = line.Points();
+                linePoints.Clear();
+                for (auto p : points) linePoints.Append(p);
                 line.Visibility(Visibility::Visible);
             } else {
                 fill.Visibility(Visibility::Collapsed);
@@ -373,7 +404,7 @@ void Dashboard::Draw(Chart& chart, const Snapshot& snapshot) {
             points.push_back({px, py});
         }
         flush();
-        for (size_t unused = segment; unused < visual.fills.size(); ++unused) hideSegment(unused);
+        trimSegments(segment);
     }
     if (chart.coldHint) {
         const double coverage = haveEarliest ? std::max(0.0, end - earliest) : 0.0;

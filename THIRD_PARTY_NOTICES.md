@@ -8,7 +8,7 @@ SysMonitor Ultimate is licensed under the MIT License (see `LICENSE`). The repos
 |---|---|---|
 | Windows App SDK 2.7.2, C++/WinRT, WIL, Windows SDK packages | NuGet / Microsoft (`winapp.yaml`) | Restored by `winapp restore`; app-local runtime files are copied into `dist/` during local publishing. |
 | WinApp CLI v0.8.0 | https://github.com/microsoft/winappCli | Build-time helper downloaded into `.tools/`. |
-| AMD ADLX SDK | https://github.com/GPUOpen-LibrariesAndSDKs/ADLX | Headers/library fetched into `.tools/adlx/` for optional AMD sensor integration; check AMD's ADLX license before redistribution. |
+| AMD ADLX SDK | https://github.com/GPUOpen-LibrariesAndSDKs/ADLX | SDK source files (`ADLXHelper.cpp`, `WinAPIs.cpp`) are fetched into `.tools/adlx/` and compiled into the application binary; built release packages redistribute this compiled code. Check AMD's ADLX license before redistribution. |
 | Intel Graphics Control Library headers | https://github.com/intel/drivers.gpu.control-library | Fetched into `.tools/igcl/` for optional Intel GPU telemetry. |
 | NVIDIA NVML header | https://developer.nvidia.com/ | Header fetched into `.tools/nvml/`; NVIDIA software license applies. |
 | Intel PresentMon 2.6.1 | https://github.com/GameTechDev/PresentMon | Executable and license fetched into `.tools/presentmon/`; `tools/publish.ps1` copies the license file into `dist/`. |

@@ -8,7 +8,7 @@
 
 - **Canlı panel** — CPU, bellek, GPU, depolama, ağ, sıcaklık, saat hızı, güç, voltaj ve fan verileri; temiz eksen ölçekleri, üzerine gelince değer kartı ve açılıp kapatılabilen seri lejantlarıyla uyarlanabilir genel bakış.
 - **Sensörler** — her sensör için anlık, minimum, maksimum ve ortalama değerler; soğuk başlangıç durumu geri bildirimi.
-- **İşlemler** — sıralanabilir sütunlar, filtreleme, sistem kapasitesine göre yüzdeler, LRU önbellekli asenkron süreç ikonları, sağ tık menüsü ve modüller ile izlekleri içeren işlem ayrıntıları.
+- **İşlemler** — sıralanabilir sütunlar, filtreleme, sistem kapasitesine göre yüzdeler, LRU önbellekli asenkron süreç ikonları, sağ tık menüsü ve modüller ile iş parçacıklarını içeren işlem ayrıntıları.
 - **Bağlantılar** — IPv4/IPv6 TCP ve UDP uç noktaları, bağlantının sahibi süreçle birlikte; satıra tıklayınca işlem ayrıntıları açılır.
 - **Depolama** — fiziksel disk etkinliği, IOPS, gecikme, kuyruk ve NVMe SMART sağlık verileri.
 - **Ağ** — fiziksel bağdaştırıcı trafiği, bağlantı hızı, toplam baytlar ve paket hataları.
@@ -23,10 +23,10 @@
 
 ## Gereksinimler
 
-- Windows 10 x64 (1809 veya üzeri) ya da Windows 11 x64.
-- Derleme için: Visual Studio 2022 (Build Tools veya IDE), **C++ ile masaüstü geliştirme** iş yükü, MSVC v143, Windows SDK, CMake **3.25+**, Git ve PowerShell.
+- Windows 10 x64 (1903 veya üzeri) ya da Windows 11 x64.
+- Derleme için: Visual Studio 2022 (Build Tools veya IDE), **C++ ile masaüstü geliştirme** iş yükü, MSVC v143, Windows SDK, CMake **3.25+**, Git ve PowerShell. Windows `tar` XZ arşivlerini açamıyorsa NVML bağımlılığı için 7-Zip kurun.
 - İsteğe bağlı çalışma zamanı bileşenleri:
-  - Ryzen CPU sensörleri için yerel kurulumda **AMD Ryzen Master SDK** (paketle birlikte dağıtılmaz; köprü, gerekli SDK DLL'lerini yerel kurulumdan uygulama veri klasörüne kopyalar).
+  - Ryzen CPU sensörleri için yerel kurulumda **AMD Ryzen Master SDK**. İsteğe bağlı `SysMonitorRyzenHelper.exe`, yapılandırma sırasında SDK başlıkları ve DLL'i mevcutsa derlenir. GitHub üzerinde derlenen paket bu yardımcıyı içermez. Ryzen telemetrisi için yerel SDK ile kaynaktan derleyin. Köprü, gerekli SDK DLL'lerini yerel kurulumdan uygulama veri klasörüne kopyalar.
   - İsteğe bağlı GPU telemetrisi için **NVML / Intel IGCL** başlıkları bootstrap sırasında indirilir; çalışma zamanında ilgili sürücülerin kurulu olması gerekir.
   - **ETW sistem izleme** yönetici yetkisi gerektirebilir.
 
@@ -34,7 +34,7 @@
 
 ### Sürümden indirerek
 
-1. GitHub Releases sayfasından `SysMonitorUltimate-0.1.0-win-x64-portable.zip` (veya en güncel sürüm paketini) indirin.
+1. [GitHub Releases](https://github.com/Varyndor/SysMonitorUltimate/releases/latest) sayfasından `SysMonitorUltimate-0.1.0-win-x64-portable.zip` (veya en güncel sürüm paketini) indirin.
 2. İsteğe bağlı olarak yanındaki `.sha256` dosyasıyla doğrulayın (`Get-FileHash .\SysMonitorUltimate-*.zip -Algorithm SHA256`).
 3. Arşivi istediğiniz bir klasöre çıkarın ve klasörü birlikte tutun.
 4. Klasör içindeki `Start.bat` ya da `SysMonitorUltimate.exe` dosyasını çalıştırın. **Kurulum veya yönetici yetkisi gerekmez.**
@@ -47,7 +47,9 @@ Sürüm arşivi; çalıştırılabilir dosya, uygulama yerel Windows App SDK ça
 
 Depo kökündeki `Start.bat` dosyasını çalıştırın (`dist\SysMonitorUltimate.exe` dosyasını başlatır) ya da `.\tools\publish.ps1` sonrasında doğrudan `dist\SysMonitorUltimate.exe` dosyasını açın.
 
-Kullanıcı verileri yalnızca `%LOCALAPPDATA%\SysMonitorUltimate` altında saklanır (`settings.json`, `history.sqlite`, `frames/`, `traces/`, `exports/`). Uygulama telemetri göndermez ve dış ağ bağlantısı kurmaz.
+Kullanıcı verileri yalnızca `%LOCALAPPDATA%\SysMonitorUltimate` altında saklanır (`settings.json`, `history.sqlite`, `frames/`, `traces/`, `exports/`). Uygulamanın kendisi telemetri göndermez ve dış ağ bağlantısı kurmaz; isteğe bağlı PresentMon ve Ryzen yardımcısı alt süreçleri yakalama/sensör erişimi için yerel olarak başlatılır ve bu kapsamın dışındadır.
+
+Raporlar yaygın cihaz kimliklerini, kullanıcı/ağ kimliklerini ve hassas komut alanlarını filtreler. Envanter kurulu yazılımları, aygıt açıklamalarını ve sisteme özel başka bilgileri de içerdiğinden raporu paylaşmadan önce içeriğini gözden geçirin.
 
 ## Kaynaktan derleme
 
@@ -97,7 +99,7 @@ src/
   core/        Metrikler, izleme iş parçacığı döngüsü, SQLite geçmişi, ETW kayıt oturumu
   ui/          WinUI 3 paneli, tema, grafikler, tablo havuzu, yerelleştirme, ayarlar
   windows/     Toplayıcılar, WMI/envanter sağlayıcıları, sensörler, ayrıntılar, PresentMon köprüsü
-tests/         Çekirdek ve fixture testleri (73 kontrol)
+tests/         Çekirdek ve saf kütüphane fixture testleri (105 kontrol)
 tools/         Bootstrap, çalışma zamanı hazırlama, yayın/arşiv, isteğe bağlı Inno Setup kurulumu
 docs/          Geliştirme notları (İngilizce birincil, Türkçe ikincil)
 assets/        Uygulama simgesi varlıkları
@@ -111,7 +113,7 @@ Mimari, veri kaynakları ve tasarım notları için: [docs/DEVELOPMENT.tr.md](do
 
 ## Bilinen sınırlamalar
 
-- Yalnızca Windows x64; Windows 11 ve ARM64 tam olarak doğrulanmadı.
+- Yalnızca Windows x64. Yerel sürüm kontrolleri Windows 10 üzerinde gerçekleştirildi. Windows 11 doğrulaması bekliyor.
 - Üretici sensörleri kurulu sürücülere/SDK'lara ve erişim izinlerine bağlıdır; desteklenmeyen metrikler değer yerine “—” veya sağlayıcı durumu gösterir.
 - ETW tanılama sistem izlemesi için yükseltilmiş yetki gerektirir; kare analizi için PresentMon gerekir.
 - Bazı Windows/sağlayıcı metinleri Windows dilinde kalabilir; tam yerelleştirme uygulama arayüzü ve uygulamanın ürettiği metinler için sağlanır.

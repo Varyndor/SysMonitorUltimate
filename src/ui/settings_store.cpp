@@ -44,7 +44,8 @@ public:
             SkipWhitespace();
             JsonValue value;
             if (!ParseValue(value)) {
-                break;
+                SkipToNextKey();
+                continue;
             }
             result.emplace(std::move(key), std::move(value));
             SkipWhitespace();
@@ -58,6 +59,35 @@ public:
     }
 
 private:
+    void SkipToNextKey() {
+        bool inString = false;
+        int depth = 0;
+        while (position_ < text_.size()) {
+            const char c = text_[position_++];
+            if (inString) {
+                if (c == '\\' && position_ < text_.size()) {
+                    ++position_;
+                } else if (c == '"') {
+                    inString = false;
+                }
+                continue;
+            }
+            if (c == '"') {
+                inString = true;
+            } else if (c == '{' || c == '[') {
+                ++depth;
+            } else if (c == '}' || c == ']') {
+                if (depth == 0) {
+                    --position_;
+                    return;
+                }
+                --depth;
+            } else if (c == ',' && depth == 0) {
+                return;
+            }
+        }
+    }
+
     void SkipWhitespace() {
         while (position_ < text_.size()) {
             const char c = text_[position_];
@@ -118,13 +148,41 @@ private:
                             return false;
                         }
                     }
+                    if (code >= 0xD800 && code <= 0xDBFF && position_ + 6 <= text_.size() &&
+                        text_[position_] == '\\' && text_[position_ + 1] == 'u') {
+                        unsigned low = 0;
+                        bool valid = true;
+                        for (int i = 0; i < 4; ++i) {
+                            const char digit = text_[position_ + 2 + i];
+                            low <<= 4;
+                            if (digit >= '0' && digit <= '9') {
+                                low |= static_cast<unsigned>(digit - '0');
+                            } else if (digit >= 'a' && digit <= 'f') {
+                                low |= static_cast<unsigned>(digit - 'a' + 10);
+                            } else if (digit >= 'A' && digit <= 'F') {
+                                low |= static_cast<unsigned>(digit - 'A' + 10);
+                            } else {
+                                valid = false;
+                                break;
+                            }
+                        }
+                        if (valid && low >= 0xDC00 && low <= 0xDFFF) {
+                            position_ += 6;
+                            code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                        }
+                    }
                     if (code < 0x80) {
                         output.push_back(static_cast<char>(code));
                     } else if (code < 0x800) {
                         output.push_back(static_cast<char>(0xC0 | (code >> 6)));
                         output.push_back(static_cast<char>(0x80 | (code & 0x3F)));
-                    } else {
+                    } else if (code < 0x10000) {
                         output.push_back(static_cast<char>(0xE0 | (code >> 12)));
+                        output.push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3F)));
+                        output.push_back(static_cast<char>(0x80 | (code & 0x3F)));
+                    } else {
+                        output.push_back(static_cast<char>(0xF0 | (code >> 18)));
+                        output.push_back(static_cast<char>(0x80 | ((code >> 12) & 0x3F)));
                         output.push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3F)));
                         output.push_back(static_cast<char>(0x80 | (code & 0x3F)));
                     }
@@ -186,7 +244,7 @@ private:
         if (text_.substr(position_, 4) == "null") {
             position_ += 4;
             output = false;
-            return false;
+            return true;
         }
         if (c == '{' || c == '[') {
             return SkipComposite();
@@ -269,7 +327,7 @@ int ReadInt(const std::map<std::string, JsonValue>& fields, const char* key, int
         return fallback;
     }
     const auto* number = std::get_if<double>(&it->second);
-    if (!number || !std::isfinite(*number)) {
+    if (!number || !std::isfinite(*number) || *number < static_cast<double>(low)-0.5 || *number > static_cast<double>(high)+0.5) {
         return fallback;
     }
     const long long value = static_cast<long long>(std::llround(*number));
@@ -313,6 +371,7 @@ AppSettings ApplyFields(const std::map<std::string, JsonValue>& fields) {
     settings.width = ReadInt(fields, "width", 320, 10000, settings.width);
     settings.height = ReadInt(fields, "height", 240, 10000, settings.height);
     settings.maximized = ReadBool(fields, "maximized", settings.maximized);
+    settings.dpi = ReadInt(fields, "dpi", 48, 960, settings.dpi);
     settings.x = ReadInt(fields, "x", -32000, 32000, INT_MIN);
     settings.y = ReadInt(fields, "y", -32000, 32000, INT_MIN);
     if (settings.x == INT_MIN || settings.y == INT_MIN) {
@@ -375,6 +434,7 @@ std::wstring SettingsStore::Serialize(const AppSettings& settings) {
         << "  \"y\": " << settings.y << ",\n"
         << "  \"width\": " << settings.width << ",\n"
         << "  \"height\": " << settings.height << ",\n"
+        << "  \"dpi\": " << settings.dpi << ",\n"
         << "  \"maximized\": " << (settings.maximized ? "true" : "false") << "\n"
         << "}\n";
     return WidenUtf8(out.str());
@@ -396,7 +456,12 @@ bool SettingsStore::Save(const std::filesystem::path& file, const AppSettings& s
             return false;
         }
     }
-    return MoveFileExW(temporary.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+    if (MoveFileExW(temporary.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == FALSE) {
+        std::error_code ec;
+        std::filesystem::remove(temporary, ec);
+        return false;
+    }
+    return true;
 }
 
 } // namespace sysmon::ui

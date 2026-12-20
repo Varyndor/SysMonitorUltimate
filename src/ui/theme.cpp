@@ -37,7 +37,9 @@ std::wstring Lower(std::wstring s) {
     return s;
 }
 bool Match(std::wstring_view value, std::wstring_view filter) {
-    return filter.empty() || Lower(std::wstring(value)).find(Lower(std::wstring(filter))) != std::wstring::npos;
+    if (filter.empty()) return true;
+    const FilterQuery query{filter};
+    return query.Matches(value);
 }
 std::wstring FieldValue(const Inventory* inventory, std::wstring_view page, std::wstring_view prefix,
                         std::wstring_view name) {
@@ -77,8 +79,8 @@ std::wstring MetricText(const Snapshot& s, std::wstring_view id) {
     if (id == L"Kernel paged") return FormatBytes(static_cast<double>(s.kernelPaged));
     if (id == L"Kernel nonpaged") return FormatBytes(static_cast<double>(s.kernelNonpaged));
     if (id == L"Uptime") return s.serial ? FormatDuration(s.uptime) : L"—";
-    if (id == L"İşlem sayısı") return s.serial ? std::to_wstring(s.processes.size()) : L"—";
-    if (id == L"Bağlantı sayısı") return s.serial ? std::to_wstring(s.connections.size()) : L"—";
+    if (id == L"İşlem sayısı") return s.serial ? std::to_wstring(s.processes ? s.processes->size() : 0) : L"—";
+    if (id == L"Bağlantı sayısı") return s.serial ? std::to_wstring(s.connections ? s.connections->size() : 0) : L"—";
     if (id == L"Toplama süresi") return s.serial ? FormatNumber(s.reportMs, 1) + L" ms" : L"—";
     if (id == L"CPU sıcaklık") return FormatMetric(MaxReadingValue(s, L"CPU sıcaklığı", L"Sensörler"), L"°C");
     if (id == L"CPU güç") return FormatMetric(MaxReadingValue(s, L"CPU PPT", L"Sensörler", L"W"), L"W");

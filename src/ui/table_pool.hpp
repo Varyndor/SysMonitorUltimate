@@ -20,7 +20,7 @@ struct RowTag {
     std::wstring path;
 };
 
-struct RowSlot {
+struct RowSlot : std::enable_shared_from_this<RowSlot> {
     controls::Border border{nullptr};
     controls::Grid grid{nullptr};
     bool built{};
@@ -40,6 +40,7 @@ struct RowSlot {
     std::vector<TextCell> cells;
     controls::MenuFlyout menu{nullptr};
     RowTag tag;
+    RowTag contextTag;
     std::wstring automationText;
 };
 
@@ -58,7 +59,7 @@ public:
 
 private:
     controls::StackPanel host_{nullptr};
-    std::vector<std::unique_ptr<RowSlot>> slots_;
+    std::vector<std::shared_ptr<RowSlot>> slots_;
     size_t fixedPrefix_{};
 };
 

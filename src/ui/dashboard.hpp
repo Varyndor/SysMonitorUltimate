@@ -39,13 +39,14 @@ public:
 
 private:
     x::Window window_{nullptr};
-    Monitor monitor_;
-    TraceSession trace_;
-    FrameCapture frames_;
+    std::shared_ptr<Monitor> monitor_;
+    std::shared_ptr<TraceSession> trace_;
+    std::shared_ptr<FrameCapture> frames_;
     bool compact_{false};
     HWND hwnd_{};
     uint32_t selectedPid_{};
     uint32_t frameTargetPid_{};
+    uint64_t frameTargetCreated_{};
     std::wstring frameTargetName_;
     bool dark_{true};
     int seconds_{60};
@@ -53,12 +54,18 @@ private:
     std::wstring selectedHistory_, selectedHistoryUnit_;
     Palette palette_;
     std::wstring page_ = L"Genel Bakış", filter_, sort_ = L"CPU";
+    controls::StackPanel emptyStateHost_{nullptr};
+    controls::Border emptyStateCard_{nullptr};
+    bool emptyStateShown_{};
+    bool settingsDirty_{};
+    size_t diagnosticsSignature_{SIZE_MAX};
+    std::vector<Process> currentFrameTargets_;
+    controls::ComboBox framePicker_{nullptr};
     bool ascending_{false};
     size_t offset_{0};
     uint64_t serial_{UINT64_MAX};
     uint64_t historyRevision_{UINT64_MAX};
     bool historyClearPending_{};
-    uint64_t historyClearRevision_{};
     size_t lastAlertCount_{};
     std::wstring lastAlertSignature_;
     bool alertBaselineReady_{};
@@ -69,6 +76,7 @@ private:
     std::shared_ptr<const Snapshot> snap_;
     std::shared_ptr<const std::vector<Group>> lastInspection_;
     std::map<uint32_t, const Process*> processMap_;
+    std::shared_ptr<const Snapshot> processMapOwner_;
     std::wstring eventLevelFilter_ = L"Tümü";
     AppSettings settings_;
     bool compactTopmost_{true};
@@ -148,6 +156,7 @@ private:
     void UpdateConnectionsTable();
     void UpdateInventoryTable();
     void UpdateDiagnosticsTable();
+    void SyncFrameTargets(const Snapshot& snapshot);
     void UpdateInspectionTable();
     void BuildOverview();
     void UpdateOverviewLayout();
@@ -159,7 +168,7 @@ private:
     const Process* FindProcess(uint32_t pid) const;
     void UpdateProcessMap();
     void OpenInspection(uint32_t pid, uint64_t created);
-    void CopyRowPayload(RowSlot const& slot);
+    void CopyRowPayload(RowTag const& tag);
     void BuildProcessHeader(bool detailed);
     void UpdateProcessHeader();
     void BuildPerformance();
@@ -181,6 +190,8 @@ private:
     void FilterControls(bool processMode);
     void AddFields(Group const& group);
     void SetValue(std::wstring_view key, std::wstring const& value);
+    void SetEmptyState(controls::StackPanel const& host, bool show, std::wstring_view message);
+    void HideEmptyState();
     void LoadSettings();
     void SaveSettings();
     void Export(std::wstring_view format = L"csv");

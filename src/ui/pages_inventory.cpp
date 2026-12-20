@@ -1,4 +1,6 @@
 #include <winrt/Microsoft.UI.Xaml.Input.h>
+#include <winrt/Microsoft.UI.Xaml.Automation.h>
+#include <winrt/Windows.System.h>
 #include "dashboard.hpp"
 #include <windows.h>
 #include <algorithm>
@@ -22,7 +24,8 @@ bool InEventTimeRange(const Group& group, long long seconds) {
     }
     if (timestamp.empty()) return true;
     unsigned year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
-    if (swscanf_s(timestamp.c_str(), L"%u-%u-%u %u:%u:%u", &year, &month, &day, &hour, &minute, &second) != 6) return true;
+    if (swscanf_s(timestamp.c_str(), L"%u-%u-%u %u:%u:%u", &year, &month, &day, &hour, &minute, &second) != 6) return false;
+    if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return false;
     SYSTEMTIME st{};
     st.wYear = static_cast<WORD>(year);
     st.wMonth = static_cast<WORD>(month);
@@ -31,7 +34,7 @@ bool InEventTimeRange(const Group& group, long long seconds) {
     st.wMinute = static_cast<WORD>(minute);
     st.wSecond = static_cast<WORD>(second);
     FILETIME fileTime{};
-    if (!SystemTimeToFileTime(&st, &fileTime)) return true;
+    if (!SystemTimeToFileTime(&st, &fileTime)) return false;
     ULARGE_INTEGER eventTime{};
     eventTime.LowPart = fileTime.dwLowDateTime;
     eventTime.HighPart = fileTime.dwHighDateTime;
@@ -62,12 +65,12 @@ void Dashboard::BuildInventory() {
         }
         auto loadMore = Button(L"Daha fazla yükle", [this] {
             eventLimit_ = std::min(600, eventLimit_ * 2);
-            monitor_.RequestEvents(eventLimit_);
+            monitor_->RequestEvents(eventLimit_);
             BuildPage();
         });
         levels.Children().Append(loadMore);
         const std::wstring channelLabel =
-            Localizer::Language() == L"en"
+            Localizer::IsEnglish()
                 ? std::to_wstring(eventLimit_) + L" events per channel"
                 : L"Kanal başına " + std::to_wstring(eventLimit_) + L" olay";
         levels.Children().Append(Text(channelLabel, 12, true));
@@ -117,6 +120,10 @@ void Dashboard::BuildInventory() {
 void Dashboard::UpdateInventoryTable() {
     if (!table_ || !snap_) return;
     table_.Children().Clear();
+    if (monitor_->InventoryRefreshing()) {
+        table_.Children().Append(Card(Text(L"Envanter arka planda hazırlanıyor", 15, true)));
+        return;
+    }
     if (!inv_ || !inv_->ready) {
         table_.Children().Append(Card(Text(L"Donanım ve Windows envanteri arka planda hazırlanıyor", 15, true)));
         return;
@@ -137,6 +144,7 @@ void Dashboard::UpdateInventoryTable() {
         else if (eventRangeFilter_ == L"Son 7 gün") rangeSeconds = 604800;
     }
     std::vector<const Group*> groups;
+    const theme::FilterQuery query{filter_};
     for (auto& group : it->second) {
         if (!levelFilter.empty()) {
             bool matchesLevel = false;
@@ -149,10 +157,10 @@ void Dashboard::UpdateInventoryTable() {
             if (!matchesLevel) continue;
         }
         if (rangeSeconds > 0 && !InEventTimeRange(group, rangeSeconds)) continue;
-        bool match = theme::Match(group.name, filter_);
+        bool match = query.Matches(group.name);
         if (!match) {
             for (auto& [name, value] : group.fields) {
-                if (theme::Match(name, filter_) || theme::Match(value, filter_)) {
+                if (query.Matches(name) || query.Matches(value)) {
                     match = true;
                     break;
                 }
@@ -165,7 +173,7 @@ void Dashboard::UpdateInventoryTable() {
     if (pagination_) {
         const std::wstring range = std::to_wstring(groups.empty() ? 0 : offset_ + 1) + L"–" +
                                    std::to_wstring(std::min(offset_ + 16, groups.size()));
-        if (Localizer::Language() == L"en") {
+        if (Localizer::IsEnglish()) {
             pagination_.Text(hstring(std::to_wstring(groups.size()) + L" records · " + range));
         } else {
             pagination_.Text(hstring(std::to_wstring(groups.size()) + L" kayıt · " + range));
@@ -214,7 +222,17 @@ void Dashboard::AddFields(Group const& group) {
         row.Children().Append(field);
         if (owner) {
             const uint64_t created = owner->created;
+            row.IsTabStop(true);
+            row.UseSystemFocusVisuals(true);
+            x::Automation::AutomationProperties::SetName(row, hstring(displayName + L" " + displayValue));
             row.Tapped([this, pid, created](auto&&, auto&&) { OpenInspection(pid, created); });
+            row.KeyDown([this, pid, created](auto&&, x::Input::KeyRoutedEventArgs const& args) {
+                const auto key = args.Key();
+                if (key == winrt::Windows::System::VirtualKey::Enter || key == winrt::Windows::System::VirtualKey::Space) {
+                    args.Handled(true);
+                    OpenInspection(pid, created);
+                }
+            });
         }
         p.Children().Append(row);
     }

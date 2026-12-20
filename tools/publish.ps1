@@ -22,10 +22,11 @@ $version=$Matches[1]
 if(Test-Path -LiteralPath $destination){Remove-Item -LiteralPath $destination -Recurse -Force}
 New-Item -ItemType Directory -Path $destination -Force | Out-Null
 Copy-Item -Path (Join-Path $runtime '*') -Destination $destination -Recurse -Force
-foreach($name in 'SysMonitorUltimate.exe','SysMonitorRyzenHelper.exe','PresentMon.exe','PresentMon-LICENSE.txt'){
-    $file=Join-Path $source $name
-    if(Test-Path -LiteralPath $file){Copy-Item -LiteralPath $file -Destination $destination -Force}
-}
+Copy-Item -LiteralPath (Join-Path $source 'SysMonitorUltimate.exe') -Destination $destination -Force
+$helper=Join-Path $source 'SysMonitorRyzenHelper.exe'
+if(Test-Path -LiteralPath $helper){Copy-Item -LiteralPath $helper -Destination $destination -Force}
+Copy-Item -LiteralPath (Join-Path $Root '.tools\presentmon\PresentMon.exe') -Destination $destination -Force
+Copy-Item -LiteralPath (Join-Path $Root '.tools\presentmon\LICENSE.txt') -Destination (Join-Path $destination 'PresentMon-LICENSE.txt') -Force
 $startBat="@echo off`r`nstart `"`" `"%~dp0SysMonitorUltimate.exe`"`r`n"
 [System.IO.File]::WriteAllText((Join-Path $destination 'Start.bat'),$startBat,[System.Text.Encoding]::ASCII)
 
@@ -59,6 +60,9 @@ if(Test-Path -LiteralPath $vswhere){
         if($crt){Get-ChildItem -LiteralPath $crt -File -Filter '*.dll' | Copy-Item -Destination $destination -Force}
     }
 }
+foreach($name in 'vcruntime140.dll','vcruntime140_1.dll','msvcp140.dll'){
+    if(!(Test-Path -LiteralPath (Join-Path $destination $name))){throw "Required VC runtime file missing: $name"}
+}
 $licenses=Join-Path $destination 'licenses'
 New-Item -ItemType Directory -Path $licenses -Force | Out-Null
 $nuget=Join-Path $env:USERPROFILE '.nuget\packages'
@@ -73,6 +77,7 @@ foreach($item in @(@('adlx','LICENSE'),@('igcl','LICENSE'))){
     $path=Join-Path $Root ".tools\$($item[0])\$($item[1])"
     if(Test-Path -LiteralPath $path){Copy-Item -LiteralPath $path -Destination (Join-Path $licenses "$($item[0])-LICENSE.txt") -Force}
 }
+if(!(Test-Path -LiteralPath (Join-Path $licenses 'adlx-LICENSE.txt'))){throw 'ADLX license missing from the portable package.'}
 
 if(!$SkipArchive){
     $artifacts=Join-Path $Root 'artifacts'

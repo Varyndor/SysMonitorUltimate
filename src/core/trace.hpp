@@ -14,6 +14,7 @@ public:
     ~TraceSession();
     bool Start();
     void Stop();
+    void Shutdown();
     bool Active()const;
     std::wstring Status()const;
     std::vector<Group> Summary()const;

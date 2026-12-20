@@ -12,11 +12,26 @@ permissions:
 
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 45
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Verify version consistency
+        shell: pwsh
+        run: |
+          $cm = (Select-String -Path CMakeLists.txt -Pattern 'project\(SysMonitorUltimate VERSION (\d+\.\d+\.\d+)').Matches[0].Groups[1].Value
+          $mf = (Select-String -Path app.manifest -Pattern 'assemblyIdentity version="(\d+\.\d+\.\d+)\.0"').Matches[0].Groups[1].Value
+          $rc = (Select-String -Path src\app.rc -Pattern 'FILEVERSION (\d+),(\d+),(\d+),0').Matches[0]
+          $rcv = "$($rc.Groups[1].Value).$($rc.Groups[2].Value).$($rc.Groups[3].Value)"
+          $iss = (Select-String -Path tools\installer.iss -Pattern '#define MyAppVersion "(\d+\.\d+\.\d+)"').Matches[0].Groups[1].Value
+          foreach ($p in @(@('app.manifest',$mf),@('src/app.rc',$rcv),@('tools/installer.iss',$iss))) {
+            if ($p[1] -ne $cm) { throw "Sürüm uyuşmazlığı: $($p[0]) = $($p[1]), CMakeLists.txt = $cm" }
+          }
+          Write-Output "Sürüm tutarlı: $cm"
 
       - name: Bootstrap dependencies and app-local runtime
         shell: pwsh
@@ -32,8 +47,32 @@ jobs:
 
       - name: Test
         shell: pwsh
-        run: ctest --preset x64-release
+        run: ctest --preset x64-release --output-junit ctest-junit.xml
+
+      - name: Upload test results
+        uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: test-results
+          path: ctest-junit.xml
+          retention-days: 7
 
       - name: Portable publish (smoke)
         shell: pwsh
         run: ./tools/publish.ps1
+
+      - name: Runtime smoke test (windowless)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath .\dist\SysMonitorUltimate.exe `
+               -ArgumentList '--verify' -WindowStyle Hidden -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw '--verify zaman aşımı' }
+          if ($p.ExitCode -ne 0) { throw "--verify başarısız: exit $($p.ExitCode)" }
+          Get-Content "$env:LOCALAPPDATA\SysMonitorUltimate\release-verification.txt"
+          foreach ($n in 'SysMonitorUltimate.exe','resources.pri','SysMonitorUltimate.pri','vcruntime140.dll','msvcp140.dll') {
+            if (-not (Test-Path ".\dist\$n")) { throw "dist eksik: $n" }
+          }
+
+      - name: Optional installer build (smoke)
+        shell: pwsh
+        run: ./tools/build-installer.ps1

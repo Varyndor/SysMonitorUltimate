@@ -19,12 +19,12 @@ void Dashboard::BuildAlerts() {
         NumberBox value;
         value.Minimum(5);
         value.Maximum(100);
-        value.Value(monitor_.Threshold(name));
+        value.Value(monitor_->Threshold(name));
         value.SmallChange(5);
         value.Width(120);
         value.ValueChanged([this, key = std::wstring(name)](auto&& e, auto&&) {
-            monitor_.SetThreshold(key, e.Value());
-            SaveSettings();
+            monitor_->SetThreshold(key, e.Value());
+            settingsDirty_ = true;
         });
         row.Children().Append(value);
         settings.Children().Append(row);
@@ -39,7 +39,7 @@ void Dashboard::BuildHistory() {
     auto row = Stack(true);
     for (int seconds : {30, 60, 300, 900, 3600, 86400, 604800, 2592000, 31536000}) {
         std::wstring label;
-        if (Localizer::Language() == L"en") {
+        if (Localizer::IsEnglish()) {
             if (seconds == 31536000) label = L"1 year";
             else if (seconds < 60) label = std::to_wstring(seconds) + L" s";
             else if (seconds < 3600) label = std::to_wstring(seconds / 60) + L" min";
@@ -59,7 +59,7 @@ void Dashboard::BuildHistory() {
         row.Children().Append(Button(label,
                                      [this, seconds] {
                                          seconds_ = seconds;
-                                         monitor_.SetHistoryWindow(seconds);
+                                         monitor_->SetHistoryWindow(seconds);
                                          BuildPage();
                                      },
                                      seconds_ == seconds));
@@ -73,7 +73,7 @@ void Dashboard::BuildHistory() {
     picker.HorizontalAlignment(HorizontalAlignment::Stretch);
     picker.PlaceholderText(hstring(Localizer::T(L"Ayrıntılı bir metrik seç")));
     std::vector<std::pair<std::wstring, std::wstring>> choices;
-    auto snapshot = monitor_.Latest();
+    auto snapshot = monitor_->Latest();
     if (snapshot) {
         for (const auto& r : snapshot->readings) {
             if (r.unit.empty()) continue;
@@ -94,12 +94,12 @@ void Dashboard::BuildHistory() {
         if (index >= 0 && static_cast<size_t>(index) < choices.size()) {
             selectedHistory_ = choices[index].first;
             selectedHistoryUnit_ = choices[index].second;
-            monitor_.SetHistoryMetric(selectedHistory_);
+            monitor_->SetHistoryMetric(selectedHistory_);
             BuildPage();
         }
     });
     selectRow.Children().Append(picker);
-    auto reset = Button(L"Canlı geçmişi sıfırla", [this] { monitor_.ResetHistory(); });
+    auto reset = Button(L"Canlı geçmişi sıfırla", [this] { monitor_->ResetHistory(); });
     // Reset only clears the in-memory history shown by the current session.
     Grid::SetColumn(reset, 1);
     selectRow.Children().Append(reset);
@@ -112,16 +112,16 @@ void Dashboard::BuildHistory() {
 }
 
 void Dashboard::BuildTrace() {
-    Header(L"ETW Tanılama", L"Windows sistem günlükçüsü · süreç/izlek, disk ve ağ olayları");
+    Header(L"ETW Tanılama", L"Windows sistem günlükçüsü · süreç/iş parçacığı, disk ve ağ olayları");
     auto row = Stack(true);
     row.Children().Append(Button(L"Kayıt başlat",
                                  [this] {
-                                     trace_.Start();
+                                     if (!trace_->Start() && status_) status_.Text(hstring(trace_->Status()));
                                      UpdateTable();
                                  },
                                  true));
     row.Children().Append(Button(L"Kayıt durdur", [this] {
-        trace_.Stop();
+        trace_->Stop();
         UpdateTable();
     }));
     body_.Children().Append(row);
@@ -133,21 +133,11 @@ void Dashboard::BuildFrames() {
     Header(L"Kare analizi", L"PresentMon · DirectX, Vulkan ve sunum zincirleri");
     auto controls = Stack(false, 12);
     ComboBox picker;
+    framePicker_ = picker;
     picker.HorizontalAlignment(HorizontalAlignment::Stretch);
     picker.PlaceholderText(hstring(Localizer::T(L"Ölçülecek işlemi seç")));
-    std::vector<Process> processes;
-    auto latest = monitor_.Latest();
-    if (latest)
-        for (auto& p : latest->processes)
-            if (p.pid && p.created) processes.push_back(p);
-    std::ranges::sort(processes, [](auto& a, auto& b) { return a.name < b.name; });
-    int selected = -1;
-    for (size_t i = 0; i < processes.size(); ++i) {
-        auto& p = processes[i];
-        picker.Items().Append(box_value(hstring(p.name + L" (" + std::to_wstring(p.pid) + L")")));
-        if (frameTargetPid_ ? p.pid == frameTargetPid_ : p.pid == GetCurrentProcessId()) selected = static_cast<int>(i);
-    }
-    picker.SelectedIndex(selected);
+    currentFrameTargets_.clear();
+    if (auto latest = monitor_->Latest()) SyncFrameTargets(*latest);
     controls.Children().Append(picker);
     auto row = Stack(true, 8);
     ComboBox duration;
@@ -155,18 +145,21 @@ void Dashboard::BuildFrames() {
     duration.SelectedIndex(0);
     row.Children().Append(duration);
     row.Children().Append(Button(L"Kare kaydını başlat",
-                                 [this, picker, duration, processes] {
-                                     int i = picker.SelectedIndex();
-                                     if (i >= 0 && static_cast<size_t>(i) < processes.size()) {
-                                         const auto& p = processes[i];
-                                         const int times[] = {10, 30, 60};
-                                         frames_.Start(p.pid, p.created, times[std::clamp(duration.SelectedIndex(), 0, 2)]);
-                                         UpdateTable();
+                                 [this, picker, duration] {
+                                     const int index = picker.SelectedIndex();
+                                     if (index < 0 || static_cast<size_t>(index) >= currentFrameTargets_.size()) {
+                                         if (status_) status_.Text(hstring(Localizer::T(L"Ölçülecek işlemi seç")));
+                                         return;
                                      }
+                                     const auto& p = currentFrameTargets_[index];
+                                     const int times[] = {10, 30, 60};
+                                     if (!frames_->Start(p.pid, p.created, times[std::clamp(duration.SelectedIndex(), 0, 2)]) && status_)
+                                         status_.Text(hstring(frames_->Status()));
+                                     UpdateTable();
                                  },
                                  true));
     row.Children().Append(Button(L"İptal", [this] {
-        frames_.Cancel();
+        frames_->Cancel();
         UpdateTable();
     }));
     controls.Children().Append(row);
@@ -177,6 +170,32 @@ void Dashboard::BuildFrames() {
     if (!frameTargetName_.empty()) {
         body_.Children().InsertAt(1, Text(Localizer::T(L"Seçilen hedef") + L": " + frameTargetName_ + L" (" + std::to_wstring(frameTargetPid_) + L")", 12, true));
     }
+}
+
+void Dashboard::SyncFrameTargets(const Snapshot& snapshot) {
+    if (!framePicker_ || framePicker_.IsDropDownOpen() || !snapshot.processes) return;
+    const int index = framePicker_.SelectedIndex();
+    uint32_t selectedPid = currentFrameTargets_.empty() ? (frameTargetPid_ ? frameTargetPid_ : GetCurrentProcessId()) : 0;
+    uint64_t selectedCreated = currentFrameTargets_.empty() ? frameTargetCreated_ : 0;
+    if (index >= 0 && static_cast<size_t>(index) < currentFrameTargets_.size()) {
+        selectedPid = currentFrameTargets_[index].pid;
+        selectedCreated = currentFrameTargets_[index].created;
+    }
+    auto targets = *snapshot.processes;
+    std::erase_if(targets, [](const Process& p) { return !p.pid || !p.created; });
+    std::ranges::sort(targets, [](const Process& a, const Process& b) { return std::tie(a.name,a.pid) < std::tie(b.name,b.pid); });
+    if (std::ranges::equal(targets, currentFrameTargets_, [](const Process& a, const Process& b) {
+        return a.pid == b.pid && a.created == b.created && a.name == b.name;
+    })) return;
+    framePicker_.Items().Clear();
+    currentFrameTargets_ = std::move(targets);
+    int selected = -1;
+    for (size_t i = 0; i < currentFrameTargets_.size(); ++i) {
+        const auto& p = currentFrameTargets_[i];
+        framePicker_.Items().Append(box_value(hstring(p.name + L" (" + std::to_wstring(p.pid) + L")")));
+        if (p.pid == selectedPid && (!selectedCreated || p.created == selectedCreated)) selected = static_cast<int>(i);
+    }
+    framePicker_.SelectedIndex(selected);
 }
 
 void Dashboard::UpdateFileSizeText() {
@@ -190,13 +209,13 @@ void Dashboard::UpdateFileSizeText() {
 }
 
 void Dashboard::ClearHistoryDatabase() {
+    if (historyClearPending_) return;
     const auto question = Localizer::T(L"SQLite geçmiş veritabanındaki tüm kayıtlar kalıcı olarak silinecek. Devam edilsin mi?");
     if (hwnd_ && MessageBoxW(hwnd_, question.c_str(), L"SysMonitor Ultimate", MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2) != IDYES) {
         return;
     }
     historyClearPending_ = true;
-    historyClearRevision_ = snap_ ? snap_->historyRevision : 0;
-    monitor_.ClearHistory();
+    monitor_->ClearHistory();
     if (status_) status_.Text(hstring(Localizer::T(L"Geçmiş veritabanı temizleniyor…")));
     UpdateFileSizeText();
 }
@@ -217,15 +236,15 @@ void Dashboard::BuildSettings() {
     ComboBox language;
     language.Items().Append(box_value(hstring(L"Türkçe")));
     language.Items().Append(box_value(hstring(L"English")));
-    language.SelectedIndex(Localizer::Language() == L"en" ? 1 : 0);
+    language.SelectedIndex(Localizer::IsEnglish() ? 1 : 0);
     language.MinWidth(140);
     language.SelectionChanged([this](auto&& sender, auto&&) {
         auto selected = sender.template as<ComboBox>();
-        const auto next = selected.SelectedIndex() == 1 ? L"en" : L"tr";
-        if (Localizer::Language() != next) {
-            Localizer::SetLanguage(next);
+        const bool nextEnglish = selected.SelectedIndex() == 1;
+        if (Localizer::IsEnglish() != nextEnglish) {
+            Localizer::SetLanguage(nextEnglish ? L"en" : L"tr");
             SaveSettings();
-            monitor_.RefreshInventory();
+            monitor_->RefreshInventory();
             BuildShell();
         }
     });
@@ -249,7 +268,7 @@ void Dashboard::BuildSettings() {
         reports.Children().Append(Button(format, [this, format] { Export(format); }, std::wstring_view(format) == L"HTML"));
     p.Children().Append(Text(L"Sistem raporu oluştur", 14, false, 600));
     p.Children().Append(reports);
-    p.Children().Append(Button(L"Donanım envanterini yeniden oku", [this] { monitor_.RefreshInventory(); }));
+    p.Children().Append(Button(L"Donanım envanterini yeniden oku", [this] { monitor_->RefreshInventory(); }));
     controls::ToggleSwitch compactTop;
     compactTop.Header(box_value(hstring(Localizer::T(L"Mini modda her zaman üstte tut"))));
     compactTop.IsOn(compactTopmost_);
@@ -267,7 +286,7 @@ void Dashboard::BuildSettings() {
         SaveSettings();
     });
     p.Children().Append(alertsNotify);
-    const bool english = Localizer::Language() == L"en";
+    const bool english = Localizer::IsEnglish();
     for (auto* toggle : {&compactTop, &alertsNotify}) {
         toggle->OnContent(box_value(hstring(english ? L"On" : L"Açık")));
         toggle->OffContent(box_value(hstring(english ? L"Off" : L"Kapalı")));
@@ -279,24 +298,49 @@ void Dashboard::BuildSettings() {
 
 void Dashboard::UpdateDiagnosticsTable() {
     if (!table_ || !snap_) return;
-    table_.Children().Clear();
-    if (page_ == L"Alarmlar") {
-        if (snap_->alerts.empty())
-            table_.Children().Append(Card(Text(L"Henüz eşik olayı yok. CPU, RAM ve disk için 10 saniyelik eşik denetimi etkin.", 14, true)));
-        for (auto i = snap_->alerts.rbegin(); i != snap_->alerts.rend(); ++i)
-            AddFields({i->metric + L" · " + i->status, {{L"Saat", i->time}, {L"Değer", FormatMetric(i->value, L"%")}, {L"Eşik", FormatMetric(i->threshold, L"%")}}});
-        return;
-    }
     if (page_ == L"Kare analizi") {
-        table_.Children().Append(Card(Text(frames_.Status(), 14, true)));
-        for (auto& group : frames_.Summary()) AddFields(group);
+        const auto summary = frames_->Summary();
+        const auto currentStatus = frames_->Status();
+        size_t signature = std::hash<std::wstring>{}(currentStatus);
+        for (auto& g : summary) {
+            signature = signature * 31 + std::hash<std::wstring>{}(g.name);
+            for (auto& [key, value] : g.fields) signature = signature * 31 + std::hash<std::wstring>{}(value);
+        }
+        if (signature == diagnosticsSignature_) return;
+        diagnosticsSignature_ = signature;
+        table_.Children().Clear();
+        table_.Children().Append(Card(Text(currentStatus, 14, true)));
+        for (auto& group : summary) AddFields(group);
         return;
     }
     if (page_ == L"Tanılama") {
-        table_.Children().Append(Card(Text(trace_.Status(), 14, true)));
-        for (auto& group : trace_.Summary()) AddFields(group);
+        const auto summary = trace_->Summary();
+        const auto currentStatus = trace_->Status();
+        size_t signature = std::hash<std::wstring>{}(currentStatus);
+        for (auto& g : summary) {
+            signature = signature * 31 + std::hash<std::wstring>{}(g.name);
+            for (auto& [key, value] : g.fields) signature = signature * 31 + std::hash<std::wstring>{}(value);
+        }
+        if (signature == diagnosticsSignature_) return;
+        diagnosticsSignature_ = signature;
+        table_.Children().Clear();
+        table_.Children().Append(Card(Text(currentStatus, 14, true)));
+        for (auto& group : summary) AddFields(group);
         return;
     }
+    if (page_ != L"Alarmlar") return;
+    size_t signature = snap_->alerts.size();
+    if (!snap_->alerts.empty()) {
+        const auto& last = snap_->alerts.back();
+        signature = signature * 31 + std::hash<std::wstring>{}(last.time) + static_cast<size_t>(last.value * 1000);
+    }
+    if (signature == diagnosticsSignature_) return;
+    diagnosticsSignature_ = signature;
+    table_.Children().Clear();
+    if (snap_->alerts.empty())
+        table_.Children().Append(Card(Text(L"Henüz eşik olayı yok. CPU, RAM ve disk için 10 saniyelik eşik denetimi etkin.", 14, true)));
+    for (auto i = snap_->alerts.rbegin(); i != snap_->alerts.rend(); ++i)
+        AddFields({i->metric + L" · " + i->status, {{L"Saat", i->time}, {L"Değer", FormatMetric(i->value, L"%")}, {L"Eşik", FormatMetric(i->threshold, L"%")}}});
 }
 
 } // namespace sysmon::ui

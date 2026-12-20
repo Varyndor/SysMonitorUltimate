@@ -506,7 +506,7 @@ void Dashboard::UpdateMetricValues() {
             text = cpu.empty() ? Localizer::T(L"İşlemci bilgileri okunuyor") : cpu;
             const auto suffix = text.find(L" Processor");
             if (suffix != text.npos) text.resize(suffix);
-            if (!threads.empty()) text += L" · " + threads + L" " + Localizer::T(L"izlek");
+            if (!threads.empty()) text += L" · " + threads + L" " + Localizer::T(L"mantıksal işlemci");
         } else if (name == L"RAM") {
             text = snap_->ramTotal ? FormatBytes(static_cast<double>(snap_->ramTotal - snap_->ramAvailable)) + L" / " + FormatBytes(static_cast<double>(snap_->ramTotal)) : Localizer::T(L"Bellek bilgisi okunuyor");
         } else if (name == L"GPU") {
@@ -530,7 +530,7 @@ void Dashboard::UpdateCoreGrid() {
     if (!coreGrid_ || !snap_ || (page_ == L"Genel Bakış" && overviewExtra_ && overviewExtra_.Visibility() == Visibility::Collapsed)) return;
     std::vector<const Reading*> readings;
     for (const auto& reading : snap_->readings)
-        if (reading.entity == L"CPU" && reading.label.starts_with(L"İzlek ")) readings.push_back(&reading);
+        if (reading.entity == L"CPU" && reading.label.starts_with(L"Mantıksal işlemci ")) readings.push_back(&reading);
     if (readings.empty()) return;
     std::ranges::sort(readings, [](auto a, auto b) { return a->label.size() != b->label.size() ? a->label.size() < b->label.size() : a->label < b->label; });
     if (coreMeters_.size() != readings.size()) {
@@ -629,7 +629,7 @@ void Dashboard::UpdateHardwareValues() {
                     }
         }
         std::wstring message;
-        if (Localizer::Language() == L"en") {
+        if (Localizer::IsEnglish()) {
             message = detected ? std::to_wstring(detected) + L" NVMe · " +
                                        (unknown ? L"status missing"
                                                 : warnings ? std::to_wstring(warnings) + L" SMART warning"

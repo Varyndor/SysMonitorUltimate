@@ -14,10 +14,18 @@ static void Print(std::wstring_view text){
     std::cout<<bytes<<std::flush;
 }
 int wmain(int argc,wchar_t** argv){
-    CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+    const HRESULT comHr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+    const bool comOwned=SUCCEEDED(comHr);
     {
         if(argc==4&&std::wstring_view(argv[1])==L"--frame-report"){
-            auto groups=sysmon::SummarizeFrameCsv(argv[2],static_cast<uint32_t>(std::stoul(argv[3])));
+            uint32_t target{};
+            try{
+                size_t used=0;
+                const auto value=std::stoul(argv[3],&used);
+                if(used!=std::wcslen(argv[3])||value>UINT32_MAX){Print(L"Geçersiz PID\n");return 2;}
+                target=static_cast<uint32_t>(value);
+            }catch(const std::exception&){Print(L"Geçersiz PID\n");return 2;}
+            auto groups=sysmon::SummarizeFrameCsv(argv[2],target);
             for(auto& group:groups){Print(group.name+L"\n");for(auto& [key,value]:group.fields)Print(L"  "+key+L": "+value+L"\n");}
             if(groups.empty())return 2;
         }else if(argc>1&&std::wstring_view(argv[1])==L"--reports"){
@@ -31,11 +39,12 @@ int wmain(int argc,wchar_t** argv){
             sysmon::SystemCollector c;sysmon::AmdSensors sensors;
             for(int i=0;i<5;++i){
                 auto s=c.Collect(i==0);sensors.Collect(s);
-                Print(L"CPU "+sysmon::FormatMetric(s.cpu,L"%")+L" RAM "+sysmon::FormatMetric(s.ram,L"%")+L" GPU "+sysmon::FormatMetric(s.gpu,L"%")+L" disk "+sysmon::FormatMetric(s.disk,L"%")+L" processes "+std::to_wstring(s.processes.size())+L" readings "+std::to_wstring(s.readings.size())+L" time "+sysmon::FormatNumber(s.reportMs)+L"ms\n");
+                Print(L"CPU "+sysmon::FormatMetric(s.cpu,L"%")+L" RAM "+sysmon::FormatMetric(s.ram,L"%")+L" GPU "+sysmon::FormatMetric(s.gpu,L"%")+L" disk "+sysmon::FormatMetric(s.disk,L"%")+L" processes "+std::to_wstring(s.processes?s.processes->size():0)+L" readings "+std::to_wstring(s.readings.size())+L" time "+sysmon::FormatNumber(s.reportMs)+L"ms\n");
                 if(i==4)for(const auto& r:s.readings)if(r.entity==L"Sensörler"||r.entity==L"GPU")Print(r.label+L": "+sysmon::FormatMetric(r.value,r.unit)+L"\n");
+                if(i>=2&&s.processes){const sysmon::Process* top=nullptr;double topRate=0;for(const auto& p:*s.processes){const double rate=p.netIn.value_or(0)+p.netOut.value_or(0);if(rate>topRate){topRate=rate;top=&p;}}if(top)Print(L"Top TCP process: "+top->name+L" ↓ "+sysmon::FormatRate(top->netIn)+L" ↑ "+sysmon::FormatRate(top->netOut)+L"\n");}
                 std::this_thread::sleep_for(std::chrono::seconds(1));
             }
         }
     }
-    CoUninitialize();return 0;
+    if(comOwned)CoUninitialize();return 0;
 }

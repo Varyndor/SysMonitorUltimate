@@ -199,7 +199,7 @@ void ProcessIconCache::Worker() {
         {
             std::unique_lock lock(mutex_);
             cv_.wait(lock, [this] { return stopping_ || !queue_.empty(); });
-            if (stopping_ && queue_.empty()) {
+            if (stopping_) {
                 break;
             }
             path = std::move(queue_.front());

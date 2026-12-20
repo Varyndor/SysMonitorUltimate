@@ -20,7 +20,7 @@ src/
   probe.cpp               CLI diagnostics / report probe
   core/
     monitor.hpp/.cpp      Monitor worker threads, snapshot model, alert evaluation, history publication
-    metrics.hpp/.cpp      Pure metric helpers (rates, CPU normalization, GPU aggregation, formatting, NiceScale)
+    metrics.cpp           Pure metric helpers (rates, CPU normalization, GPU aggregation, formatting, NiceScale; declarations live in core/monitor.hpp)
     history.hpp/.cpp      SQLite WAL writer/reader, CSV/JSON/HTML export
     trace.hpp/.cpp        ETW circular trace session and analysis
   ui/
@@ -65,6 +65,8 @@ src/
 - Raw samples are retained for 24 hours, minute rollups for 30 days and hourly rollups for 365 days.
 - `Monitor::ClearHistory()` delegates clearing to the worker thread that owns the database connection, avoiding cross-connection locking. The clear operation asks for confirmation in the UI.
 - `ExportSnapshot` writes a UTF-8 BOM CSV; `ExportReport` writes JSON or HTML with escaping and localized report headings.
+- ETL trace files and frame-capture CSV files are deleted after their summaries are computed; `traces/`, `frames/` and `exports/` are pruned to a bounded number of newest files and total size (exports: newest 20 / 64 MB, frames: newest 4 / 64 MB, traces: newest 4 / 512 MB).
+- ETW diagnostics does not capture process start events, so process command lines are not written to ETL files.
 
 ## Localization
 
@@ -72,7 +74,7 @@ src/
 - `ui/localization.hpp` exposes `Localizer::T(text)` and a language setter:
   - English dictionary entries cover navigation, pages, buttons, settings, table headers, provider/sensor labels, WMI/SMBIOS field names, statuses and generated labels.
   - Compound labels separated by `" · "` are translated segment by segment.
-  - Prefix/suffix rules translate dynamic labels and statuses (for example `İzlek 0` → `Thread 0`, `15 saniye` → `15 seconds`, ETW/PresentMon status patterns).
+  - Prefix/suffix rules translate dynamic labels and statuses (for example `Mantıksal işlemci 0` → `Logical processor 0`, `15 saniye` → `15 seconds`, ETW/PresentMon status patterns).
   - In Turkish mode, a small display-fix map refines mixed-English provider labels and raw WMI field names into natural Turkish.
 - Core providers keep stable internal Turkish labels (used as history metric keys and lookup identifiers); translation happens at presentation time and in exports. Do not rename internal metric keys without considering existing history databases and lookup code.
 - Event log messages request en-US resources first in English mode and fall back to the system locale.
@@ -94,7 +96,7 @@ src/
 - `SettingsStore` defaults, JSON ordering/whitespace, validation and roundtrip, including language and notification settings
 - localization defaults, dictionary lookups, composed labels, dynamic prefixes/suffixes and Turkish technical fixes
 
-Current suite: **73 checks**. Run with `ctest --preset x64-release`.
+Current suite: **96 core checks** plus 9 pure-library checks (`PureTests`, no vendor SDK). Run with `ctest --preset x64-release`. History regression coverage includes legacy raw/minute/hourly migration, rollback and retry, and sensitive report fields.
 
 Release-related verification without opening a window:
 - `tools/publish.ps1` produces `dist/`, `artifacts/SysMonitorUltimate-<version>-win-x64-portable.zip` and `.sha256`.

@@ -20,16 +20,24 @@ namespace {
 using Microsoft::WRL::ComPtr;
 std::wstring Yes(bool value){return value?L"Evet":L"Hayır";}
 std::wstring Hex(unsigned long long value){wchar_t out[32]{};swprintf_s(out,L"0x%llX",value);return out;}
+struct WlanBuffer {
+    void* p{};
+    ~WlanBuffer(){if(p)WlanFreeMemory(p);}
+    explicit operator bool() const {return p!=nullptr;}
+};
 void CpuTopology(Inventory& inv){
     DWORD bytes=0;GetLogicalProcessorInformationEx(RelationAll,nullptr,&bytes);
     if(!bytes||bytes>16*1024*1024)return;
-    std::vector<std::byte> data(bytes);if(!GetLogicalProcessorInformationEx(RelationAll,reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(data.data()),&bytes))return;
+    std::vector<ULONG_PTR> aligned((bytes+sizeof(ULONG_PTR)-1)/sizeof(ULONG_PTR));
+    auto* base=reinterpret_cast<std::byte*>(aligned.data());
+    if(!GetLogicalProcessorInformationEx(RelationAll,reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(base),&bytes))return;
     unsigned cores=0,packages=0,nodes=0;std::map<unsigned,std::pair<unsigned,uint64_t>> caches;size_t offset=0;
     while(offset+sizeof(DWORD)*2<=bytes){
-        auto* row=reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(data.data()+offset);
+        auto* row=reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(base+offset);
         if(row->Size<sizeof(DWORD)*2||row->Size>bytes-offset)break;
         switch(row->Relationship){case RelationProcessorCore:++cores;break;case RelationProcessorPackage:++packages;break;case RelationNumaNode:++nodes;break;case RelationCache:{auto& cache=row->Cache;auto& total=caches[cache.Level];++total.first;total.second+=cache.CacheSize;break;}default:break;}
         offset+=row->Size;
+        offset=(offset+7)&~static_cast<size_t>(7);
     }
     Group group{L"CPU fiziksel topolojisi",{{L"Paket",std::to_wstring(packages)},{L"Fiziksel çekirdek",std::to_wstring(cores)},{L"Mantıksal işlemci",std::to_wstring(GetActiveProcessorCount(ALL_PROCESSOR_GROUPS))},{L"İşlemci grubu",std::to_wstring(GetActiveProcessorGroupCount())},{L"NUMA düğümü",std::to_wstring(nodes)}}};
     for(const auto& [level,info]:caches)group.fields.emplace_back(L"L"+std::to_wstring(level)+L" toplam cache",FormatBytes(static_cast<double>(info.second))+L" · "+std::to_wstring(info.first)+L" blok");inv.pages[L"Donanım"].push_back(std::move(group));
@@ -69,7 +77,7 @@ void PowerAndSecurity(Inventory& inv){
     GUID* scheme=nullptr;if(PowerGetActiveScheme(nullptr,&scheme)==ERROR_SUCCESS&&scheme){DWORD bytes=0;if(PowerReadFriendlyName(nullptr,scheme,nullptr,nullptr,nullptr,&bytes)==ERROR_MORE_DATA&&bytes<=8192){std::vector<BYTE> name(bytes);if(PowerReadFriendlyName(nullptr,scheme,nullptr,nullptr,name.data(),&bytes)==ERROR_SUCCESS)p.fields.emplace_back(L"Etkin güç planı",reinterpret_cast<wchar_t*>(name.data()));}LocalFree(scheme);}
     SYSTEM_POWER_CAPABILITIES caps{};if(GetPwrCapabilities(&caps)){p.fields.emplace_back(L"Uyku (S3)",Yes(caps.SystemS3));p.fields.emplace_back(L"Hazırda bekletme (S4)",Yes(caps.SystemS4));p.fields.emplace_back(L"Sistem pili",Yes(caps.SystemBatteriesPresent));}
     if(!p.fields.empty())inv.pages[L"Windows"].insert(inv.pages[L"Windows"].begin(),std::move(p));
-    Group secure{L"Önyükleme ve güvenlik",{}};FIRMWARE_TYPE firmware;if(GetFirmwareType(&firmware))secure.fields.emplace_back(L"Ürün yazılımı modu",firmware==FirmwareTypeUefi?L"UEFI":firmware==FirmwareTypeBios?L"BIOS":L"Bilinmiyor");
+    Group secure{L"Önyükleme ve güvenlik",{}};FIRMWARE_TYPE firmware{};if(GetFirmwareType(&firmware))secure.fields.emplace_back(L"Ürün yazılımı modu",firmware==FirmwareTypeUefi?L"UEFI":firmware==FirmwareTypeBios?L"BIOS":L"Bilinmiyor");
     DWORD enabled{},size=sizeof(enabled);if(RegGetValueW(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\State",L"UEFISecureBootEnabled",RRF_RT_REG_DWORD,nullptr,&enabled,&size)==ERROR_SUCCESS)secure.fields.emplace_back(L"Secure Boot",Yes(enabled!=0));else secure.fields.emplace_back(L"Secure Boot",L"Veri erişilemiyor");
     ComPtr<INetFwPolicy2> firewall;if(SUCCEEDED(CoCreateInstance(__uuidof(NetFwPolicy2),nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(firewall.GetAddressOf())))){for(auto [name,profile]:std::initializer_list<std::pair<const wchar_t*,NET_FW_PROFILE_TYPE2>>{{L"Etki alanı güvenlik duvarı",NET_FW_PROFILE2_DOMAIN},{L"Özel ağ güvenlik duvarı",NET_FW_PROFILE2_PRIVATE},{L"Genel ağ güvenlik duvarı",NET_FW_PROFILE2_PUBLIC}}){VARIANT_BOOL active{};if(SUCCEEDED(firewall->get_FirewallEnabled(profile,&active)))secure.fields.emplace_back(name,Yes(active==VARIANT_TRUE));}}
     inv.pages[L"Güvenlik"].insert(inv.pages[L"Güvenlik"].begin(),std::move(secure));
@@ -97,11 +105,33 @@ void Updates(Inventory& inv,std::stop_token stop){
 }
 void Wireless(Inventory& inv){
     DWORD negotiated=0;HANDLE client{};if(WlanOpenHandle(2,nullptr,&negotiated,&client)!=ERROR_SUCCESS)return;
-    PWLAN_INTERFACE_INFO_LIST interfaces{};if(WlanEnumInterfaces(client,nullptr,&interfaces)==ERROR_SUCCESS&&interfaces){
-        for(DWORD i=0;i<interfaces->dwNumberOfItems;++i){auto& iface=interfaces->InterfaceInfo[i];Group g{L"Wi-Fi · "+std::wstring(iface.strInterfaceDescription),{{L"Bağlantı durumu",std::to_wstring(iface.isState)}}};DWORD size{};void* buffer=nullptr;WLAN_OPCODE_VALUE_TYPE type{};
-            if(WlanQueryInterface(client,&iface.InterfaceGuid,wlan_intf_opcode_current_connection,nullptr,&size,&buffer,&type)==ERROR_SUCCESS&&buffer){if(size>=sizeof(WLAN_CONNECTION_ATTRIBUTES)){auto* a=static_cast<WLAN_CONNECTION_ATTRIBUTES*>(buffer);auto& s=a->wlanAssociationAttributes;int chars=MultiByteToWideChar(CP_UTF8,0,reinterpret_cast<const char*>(s.dot11Ssid.ucSSID),static_cast<int>(std::min<DWORD>(s.dot11Ssid.uSSIDLength,32)),nullptr,0);if(chars>0){std::wstring ssid(chars,L' ');MultiByteToWideChar(CP_UTF8,0,reinterpret_cast<const char*>(s.dot11Ssid.ucSSID),static_cast<int>(std::min<DWORD>(s.dot11Ssid.uSSIDLength,32)),ssid.data(),chars);g.fields.emplace_back(L"SSID",ssid);}g.fields.emplace_back(L"Sinyal",std::to_wstring(s.wlanSignalQuality)+L" %");g.fields.emplace_back(L"Alma bağlantı hızı",FormatNumber(s.ulRxRate/1000.0)+L" Mbps");g.fields.emplace_back(L"Gönderme bağlantı hızı",FormatNumber(s.ulTxRate/1000.0)+L" Mbps");}WlanFreeMemory(buffer);}inv.pages[L"Ağ"].push_back(std::move(g));
-        }WlanFreeMemory(interfaces);
-    }WlanCloseHandle(client,nullptr);
+    PWLAN_INTERFACE_INFO_LIST rawInterfaces{};
+    if(WlanEnumInterfaces(client,nullptr,&rawInterfaces)==ERROR_SUCCESS&&rawInterfaces){
+        WlanBuffer interfaces;interfaces.p=rawInterfaces;
+        auto* list=static_cast<PWLAN_INTERFACE_INFO_LIST>(interfaces.p);
+        for(DWORD i=0;i<list->dwNumberOfItems;++i){
+            auto& iface=list->InterfaceInfo[i];
+            Group g{L"Wi-Fi · "+std::wstring(iface.strInterfaceDescription),{{L"Bağlantı durumu",std::to_wstring(iface.isState)}}};
+            DWORD size{};WlanBuffer buffer;WLAN_OPCODE_VALUE_TYPE type{};
+            if(WlanQueryInterface(client,&iface.InterfaceGuid,wlan_intf_opcode_current_connection,nullptr,&size,&buffer.p,&type)==ERROR_SUCCESS&&buffer){
+                if(size>=sizeof(WLAN_CONNECTION_ATTRIBUTES)){
+                    auto* a=static_cast<WLAN_CONNECTION_ATTRIBUTES*>(buffer.p);
+                    auto& s=a->wlanAssociationAttributes;
+                    int chars=MultiByteToWideChar(CP_UTF8,0,reinterpret_cast<const char*>(s.dot11Ssid.ucSSID),static_cast<int>(std::min<DWORD>(s.dot11Ssid.uSSIDLength,32)),nullptr,0);
+                    if(chars>0){
+                        std::wstring ssid(chars,L' ');
+                        MultiByteToWideChar(CP_UTF8,0,reinterpret_cast<const char*>(s.dot11Ssid.ucSSID),static_cast<int>(std::min<DWORD>(s.dot11Ssid.uSSIDLength,32)),ssid.data(),chars);
+                        g.fields.emplace_back(L"SSID",ssid);
+                    }
+                    g.fields.emplace_back(L"Sinyal",std::to_wstring(s.wlanSignalQuality)+L" %");
+                    g.fields.emplace_back(L"Alma bağlantı hızı",FormatNumber(s.ulRxRate/1000.0)+L" Mbps");
+                    g.fields.emplace_back(L"Gönderme bağlantı hızı",FormatNumber(s.ulTxRate/1000.0)+L" Mbps");
+                }
+            }
+            inv.pages[L"Ağ"].push_back(std::move(g));
+        }
+    }
+    WlanCloseHandle(client,nullptr);
 }
 }
 void DiscoverAdvancedInventory(Inventory& inv,std::stop_token stop){

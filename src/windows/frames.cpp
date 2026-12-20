@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <sstream>
 #include <cctype>
+#include <cstdint>
+#include <memory>
 
 namespace sysmon {
 namespace {
@@ -21,7 +23,15 @@ std::wstring Widen(const std::string& s){if(s.empty())return {};int n=MultiByteT
 struct FrameGroup {std::vector<double> present,displayed;uint64_t dropped{},rows{};std::string name;};
 Number Mean(const std::vector<double>& s){return s.empty()?Number{}:Number(std::accumulate(s.begin(),s.end(),0.0)/s.size());}
 Number Fps(const std::vector<double>& s){auto mean=Mean(s);return mean&&*mean>0?Number(1000.0/ *mean):Number{};}
-Number Peak99(std::vector<double> s){if(s.empty())return {};std::ranges::sort(s);return s[static_cast<size_t>((s.size()-1)*0.99)];}
+Number Peak99(std::vector<double> s){
+    if(s.empty())return {};
+    std::ranges::sort(s);
+    const double position=0.99*static_cast<double>(s.size()-1);
+    const auto low=static_cast<size_t>(position);
+    const auto high=std::min(low+1,s.size()-1);
+    const double fraction=position-static_cast<double>(low);
+    return s[low]+(s[high]-s[low])*fraction;
+}
 Number Low1(std::vector<double> s){if(s.empty())return {};std::ranges::sort(s,std::greater<>());s.resize(std::max<size_t>(1,(s.size()+99)/100));return Fps(s);}
 std::string LowerAscii(std::string text){for(char& c:text)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));return text;}
 }
@@ -31,9 +41,11 @@ std::vector<Group> SummarizeFrameCsv(const std::filesystem::path& file,uint32_t 
     auto header=CsvRow(line);std::map<std::string,size_t> fields;for(size_t n=0;n<header.size();++n)fields[LowerAscii(header[n])]=n;
     if(!fields.contains("processid")||!fields.contains("swapchainaddress")||!fields.contains("msbetweenpresents"))return {};
     std::map<std::string,FrameGroup> chains;
+    size_t totalRows=0;
     while(std::getline(stream,line)){
+        if(++totalRows>5'000'000)break;
         auto row=CsvRow(line);auto get=[&](const char* name)->std::string{auto it=fields.find(LowerAscii(name));return it!=fields.end()&&it->second<row.size()?row[it->second]:std::string{};};
-        auto pid=Num(get("ProcessID"));if(!pid||static_cast<uint32_t>(*pid)!=target)continue;
+        auto pid=Num(get("ProcessID"));if(!pid||*pid>UINT32_MAX||*pid!=static_cast<double>(target))continue;
         auto& chain=chains[get("SwapChainAddress")];auto application=get("Application");if(!application.empty())chain.name=std::move(application);++chain.rows;
         auto present=Num(get("MsBetweenPresents")),display=Num(get("MsBetweenDisplayChange"));if(present&&*present>0)chain.present.push_back(*present);auto dropped=LowerAscii(get("Dropped"));if(dropped=="1"||dropped=="true")++chain.dropped;else if(display&&*display>0)chain.displayed.push_back(*display);
     }
@@ -51,24 +63,32 @@ void StopTrace(const std::wstring& name){
     auto* p=reinterpret_cast<EVENT_TRACE_PROPERTIES*>(b.data());p->Wnode.BufferSize=static_cast<ULONG>(b.size());p->LoggerNameOffset=sizeof(EVENT_TRACE_PROPERTIES);ControlTraceW(0,name.c_str(),p,EVENT_TRACE_CONTROL_STOP);
 }
 }
-FrameCapture::~FrameCapture(){Cancel();}
+FrameCapture::~FrameCapture(){Stop();}
 bool FrameCapture::Start(uint32_t pid,uint64_t created,int seconds){
     if(running_.exchange(true))return false;
     if(worker_.joinable())worker_.join();
-    {std::scoped_lock lock(mutex_);status_=L"Kare analizi başlatılıyor";result_.clear();}
-    worker_=std::jthread([this,pid,created,seconds](std::stop_token stop){Run(pid,created,std::clamp(seconds,5,60),stop);});return true;
+    uint64_t runId{};
+    {std::scoped_lock lock(mutex_);status_=L"Kare analizi başlatılıyor";result_.clear();runId=++runId_;}
+    worker_=std::jthread([this,pid,created,seconds,runId](std::stop_token stop){Run(pid,created,std::clamp(seconds,5,60),runId,stop);});return true;
 }
-void FrameCapture::Cancel(){worker_.request_stop();if(worker_.joinable())worker_.join();running_.store(false);}
+void FrameCapture::Cancel(){
+    worker_.request_stop();
+}
+void FrameCapture::Stop(){Cancel();if(worker_.joinable())worker_.join();}
 std::wstring FrameCapture::Status()const{std::scoped_lock lock(mutex_);return status_;}
 std::vector<Group> FrameCapture::Summary()const{std::scoped_lock lock(mutex_);return result_;}
-void FrameCapture::Run(uint32_t pid,uint64_t created,int seconds,std::stop_token stop){
-    auto finish=[this](std::wstring status,std::vector<Group> groups={}){std::scoped_lock lock(mutex_);status_=std::move(status);result_=std::move(groups);running_.store(false);};
+void FrameCapture::Run(uint32_t pid,uint64_t created,int seconds,uint64_t runId,std::stop_token stop){
+    auto finish=[this,runId](std::wstring status,std::vector<Group> groups={}){std::scoped_lock lock(mutex_);if(runId_!=runId)return;status_=std::move(status);result_=std::move(groups);running_.store(false);};
     HANDLE target=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE,FALSE,pid);FILETIME start{},exit{},kernel{},user{};
     if(!target||!GetProcessTimes(target,&start,&exit,&kernel,&user)){if(target)CloseHandle(target);finish(L"Seçili işlem erişilemiyor");return;}
     ULARGE_INTEGER raw{};raw.HighPart=start.dwHighDateTime;raw.LowPart=start.dwLowDateTime;if(created!=raw.QuadPart){CloseHandle(target);finish(L"İşlem kimliği değişti");return;}
-    wchar_t exePath[32768]{};GetModuleFileNameW(nullptr,exePath,static_cast<DWORD>(std::size(exePath)));
+    std::wstring exePath(32768,L'\0');
+    const DWORD pathLength=GetModuleFileNameW(nullptr,exePath.data(),static_cast<DWORD>(exePath.size()));
+    if(!pathLength||pathLength>=exePath.size()){CloseHandle(target);finish(L"Uygulama yolu okunamadı");return;}
+    exePath.resize(pathLength);
     auto folder=std::filesystem::path(exePath).parent_path();auto exe=folder/L"PresentMon.exe";
-    if(!std::filesystem::exists(exe)){CloseHandle(target);finish(L"PresentMon bileşeni bulunamadı");return;}
+    std::error_code existsEc;
+    if(!std::filesystem::is_regular_file(exe,existsEc)||existsEc){CloseHandle(target);finish(L"PresentMon bileşeni bulunamadı");return;}
     auto output=DataPath()/L"frames";std::error_code ec;std::filesystem::create_directories(output,ec);
     auto label=L"SysMonitorFrames-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64());auto file=output/(label+L".csv");
     auto command=L"\""+exe.wstring()+L"\" --v1_metrics --no_console_stats --process_id "+std::to_wstring(pid)+L" --timed "+std::to_wstring(seconds)+L" --terminate_after_timed --session_name "+label+L" --output_file \""+file.wstring()+L"\"";
@@ -81,6 +101,8 @@ void FrameCapture::Run(uint32_t pid,uint64_t created,int seconds,std::stop_token
     if(aborted){StopTrace(label);if(WaitForSingleObject(pi.hProcess,2000)==WAIT_TIMEOUT){TerminateProcess(pi.hProcess,1);WaitForSingleObject(pi.hProcess,1000);}}
     DWORD code{};GetExitCodeProcess(pi.hProcess,&code);CloseHandle(pi.hProcess);CloseHandle(target);
     auto result=SummarizeFrameCsv(file,pid);
+    std::error_code removeEc;std::filesystem::remove(file,removeEc);
+    PruneOldFiles(output,4,64ull*1024*1024);
     if(!result.empty())finish(aborted?L"Kısmi kare analizi hazır":L"Kare analizi hazır",std::move(result));
     else finish(stop.stop_requested()?L"Kayıt iptal edildi":L"Seçilen süreçten kare kaydı alınamadı · çıkış "+std::to_wstring(code));
 }

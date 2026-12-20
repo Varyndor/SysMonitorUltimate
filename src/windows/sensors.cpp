@@ -6,13 +6,31 @@
 namespace sysmon {
 using namespace adlx;
 struct AmdSensors::Impl {
+    struct PerGpu { IADLXGPUPtr gpu; IADLXGPUMetricsSupportPtr support; std::wstring name; };
     ADLXHelper helper;
     bool ready=false;
     IADLXPerformanceMonitoringServicesPtr service;
     IADLXGPUListPtr gpus;
+    std::vector<PerGpu> cache;
+    adlx_uint cachedCount{};
     Impl(){
         if(ADLX_SUCCEEDED(helper.Initialize())&&helper.GetSystemServices()){
             if(ADLX_SUCCEEDED(helper.GetSystemServices()->GetPerformanceMonitoringServices(&service))&&ADLX_SUCCEEDED(helper.GetSystemServices()->GetGPUs(&gpus)))ready=true;
+        }
+    }
+    void BuildCache(){
+        cache.clear();
+        if(!gpus||!service){cachedCount=0;return;}
+        cachedCount=gpus->End()-gpus->Begin();
+        for(adlx_uint i=gpus->Begin();i!=gpus->End();++i){
+            IADLXGPUPtr gpu;
+            if(ADLX_FAILED(gpus->At(i,&gpu))||!gpu)continue;
+            PerGpu entry;
+            entry.gpu=gpu;
+            const char* raw=nullptr;gpu->Name(&raw);
+            entry.name=L"AMD GPU "+std::to_wstring(i);
+            if(raw){int chars=MultiByteToWideChar(CP_UTF8,0,raw,-1,nullptr,0);if(chars>1){entry.name.resize(chars);MultiByteToWideChar(CP_UTF8,0,raw,-1,entry.name.data(),chars);entry.name.resize(chars-1);}}
+            if(ADLX_SUCCEEDED(service->GetSupportedGPUMetrics(gpu,&entry.support))&&entry.support)cache.push_back(std::move(entry));
         }
     }
 };
@@ -22,20 +40,21 @@ void AmdSensors::Collect(Snapshot& s){
     if(!impl_->ready||!impl_->gpus||!impl_->service){
         s.readings.push_back({L"AMD ADLX erişimi",L"",{},L"AMD ADLX (sürücü/SDK erişilemedi)",L"Sensörler"});return;
     }
-    for(adlx_uint i=impl_->gpus->Begin();i!=impl_->gpus->End();++i){
-        IADLXGPUPtr gpu;
-        if(ADLX_FAILED(impl_->gpus->At(i,&gpu))||!gpu)continue;
-        const char* raw=nullptr;gpu->Name(&raw);
-        std::wstring name=L"AMD GPU "+std::to_wstring(i);
-        if(raw){int chars=MultiByteToWideChar(CP_UTF8,0,raw,-1,nullptr,0);if(chars>1){name.resize(chars);MultiByteToWideChar(CP_UTF8,0,raw,-1,name.data(),chars);name.resize(chars-1);}}
-        IADLXGPUMetricsSupportPtr support;IADLXGPUMetricsPtr metrics;
-        const bool good=ADLX_SUCCEEDED(impl_->service->GetSupportedGPUMetrics(gpu,&support))&&ADLX_SUCCEEDED(impl_->service->GetCurrentGPUMetrics(gpu,&metrics))&&support&&metrics;
-        if(!good){s.readings.push_back({name+L" · Sensör verileri",L"",{},L"AMD ADLX",L"Sensörler"});continue;}
+    const auto count=impl_->gpus->End()-impl_->gpus->Begin();
+    if(impl_->cache.empty()||impl_->cachedCount!=count)impl_->BuildCache();
+    for(auto& entry:impl_->cache){
+        IADLXGPUMetricsPtr metrics;
+        if(ADLX_FAILED(impl_->service->GetCurrentGPUMetrics(entry.gpu,&metrics))||!metrics){
+            s.readings.push_back({entry.name+L" · Sensör verileri",L"",{},L"AMD ADLX",L"Sensörler"});
+            continue;
+        }
+        auto& support=entry.support;
         auto add=[&]<class T>(const wchar_t* label,const wchar_t* unit,auto available,auto query){
             adlx_bool supported=false;T value{};
-            Number result;
-            if(ADLX_SUCCEEDED((support.operator->()->*available)(&supported))&&supported&&ADLX_SUCCEEDED((metrics.operator->()->*query)(&value))&&std::isfinite(static_cast<double>(value)))result=static_cast<double>(value);
-            s.readings.push_back({name+L" · "+label,unit,result,L"AMD ADLX",L"Sensörler"});
+            if(!ADLX_SUCCEEDED((support.operator->()->*available)(&supported))||!supported)return;
+            if(!ADLX_SUCCEEDED((metrics.operator->()->*query)(&value)))return;
+            if(!std::isfinite(static_cast<double>(value)))return;
+            s.readings.push_back({entry.name+L" · "+label,unit,Number(static_cast<double>(value)),L"AMD ADLX",L"Sensörler"});
         };
         add.operator()<adlx_double>(L"GPU kullanımı",L"%",&IADLXGPUMetricsSupport::IsSupportedGPUUsage,&IADLXGPUMetrics::GPUUsage);
         add.operator()<adlx_int>(L"GPU saat hızı",L"MHz",&IADLXGPUMetricsSupport::IsSupportedGPUClockSpeed,&IADLXGPUMetrics::GPUClockSpeed);
