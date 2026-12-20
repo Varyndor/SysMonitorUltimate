@@ -50,7 +50,7 @@ jobs:
         run: ctest --preset x64-release --output-junit ctest-junit.xml
 
       - name: Upload test results
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: test-results
