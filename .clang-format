@@ -1,0 +1,13 @@
+BasedOnStyle: Microsoft
+Language: Cpp
+Standard: c++23
+IndentWidth: 4
+ColumnLimit: 110
+PointerAlignment: Left
+ReferenceAlignment: Left
+BreakBeforeBraces: Attach
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+IncludeBlocks: Preserve
+SortIncludes: Never

@@ -1,0 +1,76 @@
+name: Bug report
+description: Report a reproducible problem with SysMonitor Ultimate.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please remove personal information (user paths, full process lists, event logs) before posting.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A clear description of the problem and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version / commit
+      placeholder: "e.g. 0.1.0 or commit hash"
+    validations:
+      required: true
+  - type: dropdown
+    id: windows
+    attributes:
+      label: Windows version
+      options:
+        - Windows 10 x64
+        - Windows 11 x64
+        - Other (describe below)
+    validations:
+      required: true
+  - type: dropdown
+    id: language
+    attributes:
+      label: Interface language
+      options:
+        - English
+        - Türkçe
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Overview / charts
+        - Processes / connections
+        - Sensors / AMD Ryzen / GPU providers
+        - Hardware / Windows inventory / events
+        - History / reports / alerts
+        - ETW diagnostics / frame analysis
+        - Settings / tray / mini mode / UI
+        - Build / packaging
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Additional environment
+      description: CPU/GPU vendor, optional SDKs installed (Ryzen Master, PresentMon), build type.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs (redacted)
+      description: Include only the relevant lines from `ui-errors.log` or the status bar. Do not paste full local paths or personal data.

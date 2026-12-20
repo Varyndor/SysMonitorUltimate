@@ -1,0 +1,39 @@
+name: Windows build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Bootstrap dependencies and app-local runtime
+        shell: pwsh
+        run: ./tools/bootstrap.ps1
+
+      - name: Configure
+        shell: pwsh
+        run: cmake --preset x64-release
+
+      - name: Build
+        shell: pwsh
+        run: cmake --build --preset x64-release
+
+      - name: Test
+        shell: pwsh
+        run: ctest --preset x64-release
+
+      - name: Portable publish (smoke)
+        shell: pwsh
+        run: ./tools/publish.ps1

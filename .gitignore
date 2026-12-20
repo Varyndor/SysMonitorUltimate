@@ -1,0 +1,24 @@
+# Build outputs
+/build/
+/dist/
+/out/
+/.vs/
+/out_test/
+
+# Downloaded toolchain, SDK headers and generated WinApp runtime
+/.winapp/
+/.tools/
+
+# IDE / editor
+.vscode/
+.idea/
+*.user
+*.suo
+*.swp
+
+# Runtime and local artifacts
+*.log
+*.tmp
+*.bak
+Thumbs.db
+.DS_Store
