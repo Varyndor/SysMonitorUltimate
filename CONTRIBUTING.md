@@ -42,6 +42,13 @@ If a build fails during runtime preparation, re-run `tools/prepare-runtime.ps1` 
 - Add or update checks in `tests/core_tests.cpp` for logic changes, especially metrics, settings parsing/validation, localization rules, history/export behavior and problem reproduction cases.
 - Run `ctest --preset x64-release` before opening a pull request and mention the result.
 
+## Releases and packaging
+
+- Keep the version aligned in `CMakeLists.txt`, `app.manifest` and `src/app.rc`.
+- `tools/publish.ps1` creates the portable ZIP and `.sha256` under `artifacts/`. `tools/build-installer.ps1` optionally creates an Inno Setup installer when Inno Setup 6 is installed.
+- Code signing is optional and driven by `SYSMON_CERT_THUMBPRINT` / `SYSMON_SIGNTOOL`; never commit certificates, PFX files or passwords.
+- Release tags use the `v*` form (for example `v0.1.0`) and trigger `.github/workflows/release.yml`.
+
 ## Pull requests
 
 - Keep changes focused and describe the behavior change, testing performed and any platform/provider assumptions.

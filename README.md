@@ -32,9 +32,20 @@ A native, portable Windows system monitor built with **C++23**, **WinUI 3** and 
 
 ## Quick start (portable)
 
-1. Download or build the portable `dist` folder.
-2. Run `Start.bat` or `dist\SysMonitorUltimate.exe`.
-3. Keep the runtime files next to `SysMonitorUltimate.exe`; the app-local Windows App SDK runtime and merged resource indexes (`resources.pri`, `SysMonitorUltimate.pri`) are required.
+### From a release
+
+1. Download `SysMonitorUltimate-0.1.0-win-x64-portable.zip` (or the latest release asset) from the GitHub Releases page.
+2. Optionally verify it against the matching `.sha256` file (`Get-FileHash .\SysMonitorUltimate-*.zip -Algorithm SHA256`).
+3. Extract the archive anywhere you like and keep the folder together.
+4. Run `Start.bat` or `SysMonitorUltimate.exe` inside the extracted folder. **No installer or administrator rights are required.**
+
+The release archive contains the executable, the app-local Windows App SDK runtime, merged resource indexes (`resources.pri`, `SysMonitorUltimate.pri`), PresentMon, licenses and the README files. The app is not a single-file executable: the whole folder must stay together.
+
+An optional Inno Setup 6 installer script is included at `tools\installer.iss`; contributors can build `SysMonitorUltimate-0.1.0-win-x64-setup.exe` with `.\tools\build-installer.ps1` after publishing and installing Inno Setup 6. Uninstall keeps user history/settings under `%LOCALAPPDATA%\SysMonitorUltimate`.
+
+### From a local build
+
+Run `Start.bat` at the repository root (it starts `dist\SysMonitorUltimate.exe`), or run `dist\SysMonitorUltimate.exe` directly after `.\tools\publish.ps1`.
 
 User data is stored only under `%LOCALAPPDATA%\SysMonitorUltimate` (`settings.json`, `history.sqlite`, `frames/`, `traces/`, `exports/`). The application does not send telemetry or make outbound network connections.
 
@@ -49,6 +60,12 @@ ctest --preset x64-release
 ```
 
 `tools\bootstrap.ps1` restores the pinned packages in `winapp.yaml`, downloads optional vendor headers/tools (ADLX, Intel IGCL, NVML header, PresentMon), and prepares the app-local runtime with `tools\prepare-runtime.ps1`. If `.winapp` and `.tools` already exist, bootstrap can be skipped.
+
+`tools\publish.ps1` creates the portable `dist\` folder (including `dist\Start.bat`) and writes `artifacts\SysMonitorUltimate-0.1.0-win-x64-portable.zip` plus its `.sha256` checksum. Push a `v*` tag (for example `v0.1.0`) to run the `Portable release` GitHub Actions workflow, which builds, tests, publishes and attaches these artifacts to a GitHub Release.
+
+Optional installer and signing:
+- **Installer:** install [Inno Setup 6](https://jrsoftware.org/isdl.php), then run `.\tools\build-installer.ps1` to create `artifacts\SysMonitorUltimate-0.1.0-win-x64-setup.exe` and its checksum.
+- **Code signing:** set `SYSMON_CERT_THUMBPRINT` and optionally `SYSMON_SIGNTOOL` before running `publish.ps1`; the script signs the app executables with SHA-256 timestamping. Without a certificate, releases are unsigned and may trigger SmartScreen.
 
 The build also produces `build\bin\Release\SysMonitorProbe.exe` for CLI sanity checks:
 
@@ -81,11 +98,14 @@ src/
   ui/          WinUI 3 dashboard, theme, charts, table pool, localization, settings
   windows/     Collectors, WMI/inventory providers, sensors, details, PresentMon bridge
 tests/         Core and fixture tests (73 checks)
-tools/         Dependency bootstrap, runtime preparation, portable publish scripts
+tools/         Bootstrap, runtime preparation, publish/archive, optional Inno Setup installer
 docs/          Development notes (English primary, Turkish secondary)
 assets/        Application icon assets
+.github/       CI build and tag-driven portable release workflows
 CMakeLists.txt, CMakePresets.json, .clang-format, winapp.yaml
 ```
+
+Generated folders (`build\`, `dist\`, `artifacts\`, `.winapp\`, `.tools\`) are ignored by Git; release archives are reproducible from the scripts above.
 
 See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for architecture, data sources and design notes (Türkçe: [docs/DEVELOPMENT.tr.md](docs/DEVELOPMENT.tr.md)).
 

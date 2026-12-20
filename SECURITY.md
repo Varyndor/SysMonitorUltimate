@@ -24,3 +24,4 @@ Please allow reasonable time for a response before public disclosure.
 - Optional ETW system tracing and some WMI/event channels may require elevated privileges. The app requests `asInvoker`; elevation is only needed for features that Windows requires it for.
 - `tools/bootstrap.ps1` downloads upstream dependencies pinned to specific commits/versions into ignored local folders. Review scripts before running them on untrusted machines.
 - Vendor SDK binaries are not committed to this repository. Report issues in third-party components to their respective vendors.
+- Release archives may be unsigned unless a certificate is configured. Verify downloads against the published `.sha256` checksum; Windows SmartScreen may warn about unsigned builds.

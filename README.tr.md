@@ -32,9 +32,20 @@
 
 ## Hızlı başlangıç (taşınabilir)
 
-1. Taşınabilir `dist` klasörünü indirin veya derleyin.
-2. `Start.bat` ya da `dist\SysMonitorUltimate.exe` dosyasını çalıştırın.
-3. Çalışma zamanı dosyalarını `SysMonitorUltimate.exe` yanında tutun; uygulama yerel Windows App SDK çalışma zamanı ve birleşik kaynak dizinleri (`resources.pri`, `SysMonitorUltimate.pri`) gereklidir.
+### Sürümden indirerek
+
+1. GitHub Releases sayfasından `SysMonitorUltimate-0.1.0-win-x64-portable.zip` (veya en güncel sürüm paketini) indirin.
+2. İsteğe bağlı olarak yanındaki `.sha256` dosyasıyla doğrulayın (`Get-FileHash .\SysMonitorUltimate-*.zip -Algorithm SHA256`).
+3. Arşivi istediğiniz bir klasöre çıkarın ve klasörü birlikte tutun.
+4. Klasör içindeki `Start.bat` ya da `SysMonitorUltimate.exe` dosyasını çalıştırın. **Kurulum veya yönetici yetkisi gerekmez.**
+
+Sürüm arşivi; çalıştırılabilir dosya, uygulama yerel Windows App SDK çalışma zamanı, birleşik kaynak dizinleri (`resources.pri`, `SysMonitorUltimate.pri`), PresentMon, lisanslar ve README dosyalarını içerir. Uygulama tek dosyalık bir exe değildir; klasörün tamamı bir arada kalmalıdır.
+
+İsteğe bağlı bir Inno Setup 6 kurulum betiği `tools\installer.iss` altında bulunur; katkıcılar `.\tools\publish.ps1` sonrasında Inno Setup 6 kuruluysa `.\tools\build-installer.ps1` ile `SysMonitorUltimate-0.1.0-win-x64-setup.exe` üretebilir. Kaldırma işlemi `%LOCALAPPDATA%\SysMonitorUltimate` altındaki kullanıcı geçmişi/ayarlarını korur.
+
+### Yerel derlemeden
+
+Depo kökündeki `Start.bat` dosyasını çalıştırın (`dist\SysMonitorUltimate.exe` dosyasını başlatır) ya da `.\tools\publish.ps1` sonrasında doğrudan `dist\SysMonitorUltimate.exe` dosyasını açın.
 
 Kullanıcı verileri yalnızca `%LOCALAPPDATA%\SysMonitorUltimate` altında saklanır (`settings.json`, `history.sqlite`, `frames/`, `traces/`, `exports/`). Uygulama telemetri göndermez ve dış ağ bağlantısı kurmaz.
 
@@ -49,6 +60,12 @@ ctest --preset x64-release
 ```
 
 `tools\bootstrap.ps1`, `winapp.yaml` içinde sabitlenmiş paketleri geri yükler, isteğe bağlı üretici başlıklarını/araçlarını (ADLX, Intel IGCL, NVML başlığı, PresentMon) indirir ve `tools\prepare-runtime.ps1` ile uygulama yerel çalışma zamanını hazırlar. `.winapp` ve `.tools` mevcutsa bootstrap atlanabilir.
+
+`tools\publish.ps1` taşınabilir `dist\` klasörünü (`dist\Start.bat` dahil) oluşturur ve `artifacts\SysMonitorUltimate-0.1.0-win-x64-portable.zip` ile `.sha256` dosyasını üretir. `v*` etiketi (örneğin `v0.1.0`) itildiğinde `Portable release` GitHub Actions iş akışı derler, test eder, paketler ve bu dosyaları GitHub Release’e yükler.
+
+İsteğe bağlı kurulum ve imzalama:
+- **Kurulum dosyası:** [Inno Setup 6](https://jrsoftware.org/isdl.php) kurup `.\tools\build-installer.ps1` çalıştırın; `artifacts\SysMonitorUltimate-0.1.0-win-x64-setup.exe` ve sağlama toplamı üretilir.
+- **Kod imzalama:** `publish.ps1` öncesinde `SYSMON_CERT_THUMBPRINT` (ve isteğe bağlı `SYSMON_SIGNTOOL`) ayarlayın; uygulama exe’leri SHA-256 zaman damgalı imzalanır. Sertifika yoksa sürümler imzasızdır ve SmartScreen uyarısı gösterebilir.
 
 Derleme ayrıca komut satırı kontrolleri için `build\bin\Release\SysMonitorProbe.exe` üretir:
 
@@ -81,11 +98,14 @@ src/
   ui/          WinUI 3 paneli, tema, grafikler, tablo havuzu, yerelleştirme, ayarlar
   windows/     Toplayıcılar, WMI/envanter sağlayıcıları, sensörler, ayrıntılar, PresentMon köprüsü
 tests/         Çekirdek ve fixture testleri (73 kontrol)
-tools/         Bağımlılık bootstrap, çalışma zamanı hazırlama, taşınabilir yayın betikleri
+tools/         Bootstrap, çalışma zamanı hazırlama, yayın/arşiv, isteğe bağlı Inno Setup kurulumu
 docs/          Geliştirme notları (İngilizce birincil, Türkçe ikincil)
 assets/        Uygulama simgesi varlıkları
+.github/       CI derleme ve etiketle tetiklenen taşınabilir sürüm iş akışları
 CMakeLists.txt, CMakePresets.json, .clang-format, winapp.yaml
 ```
+
+Oluşturulan klasörler (`build\`, `dist\`, `artifacts\`, `.winapp\`, `.tools\`) Git tarafından yok sayılır; sürüm arşivleri yukarıdaki betiklerle yeniden üretilebilir.
 
 Mimari, veri kaynakları ve tasarım notları için: [docs/DEVELOPMENT.tr.md](docs/DEVELOPMENT.tr.md) (English: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)).
 

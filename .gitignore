@@ -1,6 +1,7 @@
 # Build outputs
 /build/
 /dist/
+/artifacts/
 /out/
 /.vs/
 /out_test/

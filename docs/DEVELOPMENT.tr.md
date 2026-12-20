@@ -96,6 +96,11 @@ src/
 
 Güncel test sayısı: **73 kontrol**. `ctest --preset x64-release` ile çalıştırın.
 
+Pencere açmadan sürüm doğrulaması:
+- `tools/publish.ps1`, `dist/`, `artifacts/SysMonitorUltimate-<sürüm>-win-x64-portable.zip` ve `.sha256` üretir.
+- Dosya sürüm bilgisi `(Get-Item .\dist\SysMonitorUltimate.exe).VersionInfo` ile kontrol edilebilir.
+- `tools/build-installer.ps1`, `dist/` klasörünü doğrular ve Inno Setup 6 (`ISCC.exe`) gerektirir.
+
 ## Derleme ve yayın hattı
 
 1. `tools/bootstrap.ps1`
@@ -104,9 +109,12 @@ Güncel test sayısı: **73 kontrol**. `ctest --preset x64-release` ile çalış
    - uygulama yerel çalışma zamanı klasörünü oluşturan, WinUI PRI kaynaklarını birleştiren ve `.winapp/app.local.manifest` dosyasını yazan `tools/prepare-runtime.ps1` betiğini çalıştırır
 2. `cmake --preset x64-release` / `cmake --build --preset x64-release`
 3. `ctest --preset x64-release`
-4. `tools/publish.ps1` uygulama yerel çalışma zamanını, çalıştırılabilir dosyaları (isteğe bağlı Ryzen yardımcısı ve PresentMon dahil), VC çalışma zamanı DLL'lerini ve üçüncü taraf lisans dosyalarını `dist/` klasörüne kopyalar
+4. `tools/publish.ps1` `dist/` klasörünü temizleyip uygulama yerel çalışma zamanını, çalıştırılabilir dosyaları (isteğe bağlı Ryzen yardımcısı ve PresentMon dahil), aynı klasörde çalışan `Start.bat`, VC çalışma zamanı DLL'lerini ve üçüncü taraf lisans dosyalarını kopyalar. Ayrıca README/LICENSE/üçüncü taraf bildirimleriyle hazırlanan `artifacts/SysMonitorUltimate-<sürüm>-win-x64-portable.zip` ve `.sha256` sağlama toplamını üretir.
+   - İsteğe bağlı Authenticode imzalama: `SYSMON_CERT_THUMBPRINT` (ve `signtool.exe` PATH'te yoksa `SYSMON_SIGNTOOL`) ayarlandığında arşivlemeden önce `SysMonitorUltimate.exe` ve `SysMonitorRyzenHelper.exe` imzalanır.
+5. `tools/build-installer.ps1` (isteğe bağlı, Inno Setup 6 gerektirir) `tools/installer.iss` betiğini `artifacts/SysMonitorUltimate-<sürüm>-win-x64-setup.exe` kurulum dosyasına derler; kullanıcı başına kurulum ve Başlat menüsü/Masaüstü/başlangıç kısayolları oluşturur.
+6. `.github/workflows/build.yml` push/PR üzerinde bootstrap, configure, build, test ve publish çalıştırır. `.github/workflows/release.yml` `v*` etiketlerinde aynı hattı çalıştırıp taşınabilir ZIP ve sağlama toplamını GitHub Release'e ekler.
 
-Oluşturulan klasörler (`build/`, `dist/`, `.winapp/`, `.tools/`) Git tarafından yok sayılır. Üretici SDK'ları/ikilileri depoya eklenmez.
+Oluşturulan klasörler (`build/`, `dist/`, `artifacts/`, `.winapp/`, `.tools/`) Git tarafından yok sayılır. Üretici SDK'ları/ikilileri depoya eklenmez. Sürüm numaraları `CMakeLists.txt`, `app.manifest` ve `src/app.rc` içindeki `VERSIONINFO` bloğunda eş tutulur (şu an `0.1.0` / `0.1.0.0`).
 
 ## Ortam ve erişim notları
 

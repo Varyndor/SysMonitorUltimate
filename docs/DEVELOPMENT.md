@@ -96,6 +96,11 @@ src/
 
 Current suite: **73 checks**. Run with `ctest --preset x64-release`.
 
+Release-related verification without opening a window:
+- `tools/publish.ps1` produces `dist/`, `artifacts/SysMonitorUltimate-<version>-win-x64-portable.zip` and `.sha256`.
+- File version metadata can be checked with `(Get-Item .\dist\SysMonitorUltimate.exe).VersionInfo`.
+- `tools/build-installer.ps1` validates `dist/` and requires Inno Setup 6 (`ISCC.exe`).
+
 ## Build and release pipeline
 
 1. `tools/bootstrap.ps1`
@@ -104,9 +109,12 @@ Current suite: **73 checks**. Run with `ctest --preset x64-release`.
    - runs `tools/prepare-runtime.ps1`, which creates the app-local runtime directory, merges WinUI PRI resources and writes `.winapp/app.local.manifest`
 2. `cmake --preset x64-release` / `cmake --build --preset x64-release`
 3. `ctest --preset x64-release`
-4. `tools/publish.ps1` copies the app-local runtime, executables (including the optional Ryzen helper and PresentMon), VC runtime DLLs and third-party license files into `dist/`
+4. `tools/publish.ps1` cleans and populates `dist/` with the app-local runtime, executables (including the optional Ryzen helper and PresentMon), a same-folder `Start.bat`, VC runtime DLLs and third-party license files. It also writes `artifacts/SysMonitorUltimate-<version>-win-x64-portable.zip` (staged with README/LICENSE/third-party notices) and a `.sha256` checksum.
+   - Optional Authenticode signing: set `SYSMON_CERT_THUMBPRINT` (and `SYSMON_SIGNTOOL` if `signtool.exe` is not on `PATH`) to sign `SysMonitorUltimate.exe` and `SysMonitorRyzenHelper.exe` before archiving.
+5. `tools/build-installer.ps1` (optional, requires Inno Setup 6) compiles `tools/installer.iss` into `artifacts/SysMonitorUltimate-<version>-win-x64-setup.exe` with a per-user install and Start Menu/Desktop/startup shortcuts.
+6. `.github/workflows/build.yml` runs bootstrap, configure, build, tests and publish on pushes/PRs. `.github/workflows/release.yml` runs the same pipeline for `v*` tags and attaches the portable ZIP and checksum to a GitHub Release.
 
-Generated folders (`build/`, `dist/`, `.winapp/`, `.tools/`) are ignored by Git. Vendor SDKs/binaries are not committed.
+Generated folders (`build/`, `dist/`, `artifacts/`, `.winapp/`, `.tools/`) are ignored by Git. Vendor SDKs/binaries are not committed. Version numbers are kept aligned across `CMakeLists.txt`, `app.manifest` and the `VERSIONINFO` block in `src/app.rc` (currently `0.1.0` / `0.1.0.0`).
 
 ## Environment and access notes
 

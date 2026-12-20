@@ -16,8 +16,12 @@
 - Keyboard shortcuts, compact mini mode, tray summary tooltip and Mica/Acrylic backdrop when supported.
 - 73 core checks registered with CTest, covering metrics, history/export, settings and localization.
 
-### Build and tooling
+### Build, packaging and tooling
 
 - CMake presets and `.clang-format` configuration.
 - Bootstrap/prepare-runtime/publish scripts for app-local Windows App SDK runtime and portable output.
+- `tools/publish.ps1` now produces a clean `dist/` folder with `Start.bat` and creates `artifacts/SysMonitorUltimate-0.1.0-win-x64-portable.zip` plus `.sha256`; optional Authenticode signing hooks.
+- Tag-driven `Portable release` GitHub Actions workflow for `v*` tags.
+- Optional Inno Setup 6 installer script (`tools/installer.iss`, `tools/build-installer.ps1`).
+- Version metadata aligned to `0.1.0` / `0.1.0.0` with Windows `VERSIONINFO` resource.
 - English and Turkish documentation and public repository metadata.
