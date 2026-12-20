@@ -83,4 +83,14 @@ jobs:
         run: |
           $assets = Get-ChildItem -LiteralPath artifacts -File | Where-Object { $_.Extension -in '.zip', '.sha256' } | ForEach-Object { $_.FullName }
           if(!$assets){throw 'No release artifacts were produced.'}
+          $existing = gh release view $env:GITHUB_REF_NAME --json isDraft,assets 2>$null
+          if($LASTEXITCODE -eq 0){
+            $release = $existing | ConvertFrom-Json
+            if($release.isDraft){throw "Release $env:GITHUB_REF_NAME is still a draft."}
+            foreach($asset in $assets){
+              if((Split-Path -Leaf $asset) -notin $release.assets.name){throw "Existing release is missing $(Split-Path -Leaf $asset)."}
+            }
+            Write-Output "Release $env:GITHUB_REF_NAME is already published with the required assets."
+            exit 0
+          }
           gh release create $env:GITHUB_REF_NAME @assets --verify-tag --generate-notes --title "SysMonitor Ultimate $env:GITHUB_REF_NAME"
