@@ -89,23 +89,27 @@ $nvmlHeader=Join-Path $nvml 'nvml.h'
 if(!(Test-Path -LiteralPath $nvmlHeader) -or (Get-FileHash -Algorithm SHA256 -LiteralPath $nvmlHeader).Hash.ToLowerInvariant() -ne $ExpectedHashes['nvml.h']){
     $archive=Join-Path $nvml 'cuda_nvml_dev-linux-x86_64-13.5.79-archive.tar.xz'
     Download 'https://developer.download.nvidia.com/compute/cuda/redist/cuda_nvml_dev/linux-x86_64/cuda_nvml_dev-linux-x86_64-13.5.79-archive.tar.xz' $archive $ExpectedHashes['cuda_nvml_dev-linux-x86_64-13.5.79-archive.tar.xz']
-    $tarInput=$archive
-    $contents=tar -tf $tarInput 2>$null
-    if($LASTEXITCODE -ne 0){
-        $sevenZip=Get-Command 7z.exe -ErrorAction SilentlyContinue
-        $sevenZipPath=if($sevenZip){$sevenZip.Source}else{Join-Path $env:ProgramFiles '7-Zip\7z.exe'}
-        if(!(Test-Path -LiteralPath $sevenZipPath)){throw 'Windows tar cannot extract XZ archives. Install 7-Zip and retry bootstrap.'}
-        & $sevenZipPath x $archive "-o$nvml" -y | Out-Null
+    $member='cuda_nvml_dev-linux-x86_64-13.5.79-archive/include/nvml.h'
+    $sevenZip=Get-Command 7z.exe -ErrorAction SilentlyContinue
+    $sevenZipPath=if($sevenZip){$sevenZip.Source}else{Join-Path $env:ProgramFiles '7-Zip\7z.exe'}
+    if(Test-Path -LiteralPath $sevenZipPath){
+        Write-Host 'Extracting NVML header with 7-Zip.'
+        & $sevenZipPath x $archive "-o$nvml" -y -bd | Out-Null
         if($LASTEXITCODE){throw 'NVML XZ decompression failed.'}
-        $tarInput=[System.IO.Path]::ChangeExtension($archive,$null)
-        $contents=tar -tf $tarInput
-        if($LASTEXITCODE){throw 'NVML archive listing failed.'}
+        $tarInput=Join-Path $nvml 'cuda_nvml_dev-linux-x86_64-13.5.79-archive.tar'
+        & $sevenZipPath e $tarInput $member "-o$nvml" -y -bd | Out-Null
+        if($LASTEXITCODE){throw 'NVML header extraction failed.'}
+    } else {
+        Write-Host 'Extracting NVML header with Windows tar.'
+        $tar=(Get-Command tar.exe -ErrorAction Stop).Source
+        $process=Start-Process -FilePath $tar -ArgumentList @('-xf',"`"$archive`"",'-C',"`"$nvml`"",$member) -WindowStyle Hidden -PassThru
+        if(!$process.WaitForExit(60000)){
+            $process.Kill()
+            throw 'Windows tar timed out on the XZ archive. Install 7-Zip and retry bootstrap.'
+        }
+        if($process.ExitCode){throw 'Windows tar could not extract the XZ archive. Install 7-Zip and retry bootstrap.'}
+        Copy-Item -LiteralPath (Join-Path $nvml $member) -Destination $nvmlHeader -Force
     }
-    $member=$contents | Where-Object {$_ -match '/nvml\.h$'} | Select-Object -First 1
-    if(!$member){throw 'NVML header missing in archive.'}
-    tar -xf $tarInput -C $nvml $member
-    if($LASTEXITCODE){throw 'NVML archive extraction failed.'}
-    Copy-Item -LiteralPath (Join-Path $nvml $member) -Destination $nvmlHeader -Force
     if((Get-FileHash -Algorithm SHA256 -LiteralPath $nvmlHeader).Hash.ToLowerInvariant() -ne $ExpectedHashes['nvml.h']){throw 'Extracted NVML header checksum mismatch.'}
 }
 $present=Join-Path $toolRoot 'presentmon'
