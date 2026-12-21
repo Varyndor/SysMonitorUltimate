@@ -122,6 +122,7 @@ See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for architecture, data sources an
 ## Contributing, security and license
 
 - [Contributing](CONTRIBUTING.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Security policy](SECURITY.md)
 - [Changelog](CHANGELOG.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)

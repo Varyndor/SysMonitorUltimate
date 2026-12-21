@@ -14,7 +14,20 @@ $ExpectedHashes = @{
 }
 
 function Download([string]$Uri,[string]$Path,[string]$Sha256) {
-    if(!(Test-Path -LiteralPath $Path)){Invoke-WebRequest -Uri $Uri -OutFile $Path -UseBasicParsing}
+    Write-Host "Dependency download: $Uri"
+    if(!(Test-Path -LiteralPath $Path)){
+        $partial="$Path.part"
+        try {
+            & curl.exe --fail --location --silent --show-error --connect-timeout 20 --max-time 180 --retry 2 --retry-delay 2 --output $partial -- $Uri
+            if($LASTEXITCODE){throw "Download failed: $Uri (curl exit $LASTEXITCODE)"}
+            if($Sha256 -and (Get-FileHash -Algorithm SHA256 -LiteralPath $partial).Hash.ToLowerInvariant() -ne $Sha256){
+                throw "Checksum mismatch for $Uri"
+            }
+            Move-Item -LiteralPath $partial -Destination $Path -Force
+        } finally {
+            if(Test-Path -LiteralPath $partial){Remove-Item -LiteralPath $partial -Force}
+        }
+    }
     if($Sha256){
         $actual=(Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLowerInvariant()
         if($actual -ne $Sha256){
@@ -22,23 +35,33 @@ function Download([string]$Uri,[string]$Path,[string]$Sha256) {
             throw "Checksum mismatch for $Uri`nExpected $Sha256`nActual   $actual"
         }
     }
+    Write-Host "Dependency verified: $(Split-Path -Leaf $Path)"
 }
 function Restore-Git([string]$Url,[string]$Folder,[string]$Commit){
+    Write-Host "Restoring pinned dependency $Url at $Commit"
     if(!(Test-Path -LiteralPath (Join-Path $Folder '.git'))){
-        git clone $Url $Folder
-        if($LASTEXITCODE){throw "Clone failed: $Url"}
+        if((Test-Path -LiteralPath $Folder) -and (Get-ChildItem -LiteralPath $Folder -Force)){
+            throw "Dependency directory is not empty: $Folder"
+        }
+        git init --quiet $Folder
+        if($LASTEXITCODE){throw "Cannot initialize dependency: $Folder"}
+        git -C $Folder remote add origin $Url
+        if($LASTEXITCODE){throw "Cannot configure dependency origin: $Folder"}
     }
     $origin=git -C $Folder remote get-url origin
     if($LASTEXITCODE -or $origin -ne $Url){throw "Beklenmeyen kaynak: $origin (beklenen $Url)"}
     $changes=git -C $Folder status --porcelain
     if($LASTEXITCODE -or $changes){throw "Dependency checkout contains local changes: $Folder"}
-    $actual=git -C $Folder rev-parse HEAD
+    $actual=git -C $Folder rev-parse --verify HEAD 2>$null
     if($actual -ne $Commit){
-        git -C $Folder fetch origin $Commit
+        git -c credential.interactive=never -c http.lowSpeedLimit=1024 -c http.lowSpeedTime=30 -C $Folder fetch --no-tags --depth=1 origin $Commit
         if($LASTEXITCODE){throw "Dependency fetch failed: $Folder"}
         git -C $Folder checkout --detach $Commit
         if($LASTEXITCODE){throw "Dependency checkout failed: $Folder"}
     }
+    $actual=git -C $Folder rev-parse HEAD
+    if($LASTEXITCODE -or $actual -ne $Commit){throw "Dependency commit does not match: $Folder"}
+    Write-Host "Dependency verified: $(Split-Path -Leaf $Folder)"
 }
 $cli=Join-Path $toolRoot 'winapp\winapp.exe'
 if(!(Test-Path -LiteralPath $cli)){

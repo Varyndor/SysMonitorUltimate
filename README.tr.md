@@ -122,6 +122,7 @@ Mimari, veri kaynakları ve tasarım notları için: [docs/DEVELOPMENT.tr.md](do
 ## Katkı, güvenlik ve lisans
 
 - [Katkı rehberi (İngilizce)](CONTRIBUTING.md)
+- [Davranış kuralları (İngilizce)](CODE_OF_CONDUCT.md)
 - [Güvenlik politikası](SECURITY.md)
 - [Değişiklik günlüğü](CHANGELOG.md)
 - [Üçüncü taraf bildirimleri](THIRD_PARTY_NOTICES.md)
